@@ -195,6 +195,9 @@ if ($fBranchSel !== 'all' && !isset($branchFilterOptions[$fBranchSel])) {
 }
 if ($workBranchId > 0) {
     $fBranchSel = (string) $workBranchId;
+} elseif ($workBranchAllowsAll) {
+    // Header "All Location" must ignore any leftover f_branch in the query string.
+    $fBranchSel = 'all';
 }
 $listFilterParams = ['f_status' => $fStatusSel];
 if ($statusIsFollowUpForFilter) {

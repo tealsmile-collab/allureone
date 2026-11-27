@@ -158,11 +158,32 @@ $appCssVer = is_file($appCssPath) ? (string) filemtime($appCssPath) : '1';
             if (!in_array($workBranchReturn, ['leads.php', 'crm.php', 'expense.php'], true)) {
                 $workBranchReturn = $activeNav . '.php';
             }
+            $workBranchReturnQs = '';
+            if ($workBranchNav) {
+                $workBranchQs = [];
+                parse_str((string) ($_SERVER['QUERY_STRING'] ?? ''), $workBranchQs);
+                // Keep page filters; drop location / paging / detail keys (location comes from header).
+                unset(
+                    $workBranchQs['f_branch'],
+                    $workBranchQs['page'],
+                    $workBranchQs['id'],
+                    $workBranchQs['edit'],
+                    $workBranchQs['gift'],
+                    $workBranchQs['crm_summary'],
+                    $workBranchQs['export']
+                );
+                if ($workBranchQs !== []) {
+                    $workBranchReturnQs = http_build_query($workBranchQs);
+                }
+            }
             ?>
             <?php if ($workBranchNav && (count($workBranchChoices) > 1 || $workBranchAllowsAll)): ?>
                 <form class="work-branch" method="post" action="work_branch.php">
                     <input type="hidden" name="_csrf" value="<?= e(csrf_token()) ?>">
                     <input type="hidden" name="return" value="<?= e($workBranchReturn) ?>">
+                    <?php if ($workBranchReturnQs !== ''): ?>
+                        <input type="hidden" name="return_qs" value="<?= e($workBranchReturnQs) ?>">
+                    <?php endif; ?>
                     <div class="work-branch__control">
                         <span class="work-branch__pin" aria-hidden="true">
                             <svg width="16" height="16" viewBox="0 0 24 24" fill="none">

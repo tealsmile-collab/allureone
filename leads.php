@@ -477,6 +477,10 @@ try {
         $exportSel[] = ($qSourceCol !== null ? $qSourceCol . ' AS sourceName' : 'NULL AS sourceName');
         $exportSel[] = ($qCampaignCol !== null ? $qCampaignCol . ' AS Campaiign' : 'NULL AS Campaiign');
         $exportSel[] = ($qFollowupCol !== null ? $qFollowupCol . ' AS followup_datetime' : 'NULL AS followup_datetime');
+        $qAmtExport = leads_ml_qualify_ml($map, ['amount']);
+        $qRemarksExport = leads_ml_qualify_ml($map, ['remarks']);
+        $exportSel[] = ($qAmtExport !== null ? $qAmtExport . ' AS amount' : 'NULL AS amount');
+        $exportSel[] = ($qRemarksExport !== null ? $qRemarksExport . ' AS remarks' : 'NULL AS remarks');
 
         $exportSql = 'SELECT ' . implode(', ', $exportSel) . '
                       FROM ' . META_LEADS_TABLE_SQL . ' ml' . $baseWhereMl . $listFilterSql . '
@@ -505,6 +509,8 @@ try {
             'Source',
             'Date',
             'Follow-up',
+            'Amount',
+            'Remarks',
         ], ',', '"', '\\');
 
         while (($er = $exportStmt->fetch(PDO::FETCH_ASSOC)) !== false) {
@@ -514,6 +520,7 @@ try {
                 isset($er['sourceName']) ? (string) $er['sourceName'] : null,
                 isset($er['Campaiign']) ? (string) $er['Campaiign'] : null
             );
+            $amountRaw = isset($er['amount']) ? trim((string) $er['amount']) : '';
             fputcsv($out, [
                 (string) ($er['branch_name'] ?? ''),
                 (string) ($er['lead_name'] ?? ''),
@@ -522,6 +529,8 @@ try {
                 $sourceLabel,
                 leads_format_datetime_ist_full(isset($er['Created_Datetime']) ? (string) $er['Created_Datetime'] : null),
                 leads_format_datetime_ist_full(isset($er['followup_datetime']) ? (string) $er['followup_datetime'] : null),
+                $amountRaw,
+                (string) ($er['remarks'] ?? ''),
             ], ',', '"', '\\');
         }
         fclose($out);

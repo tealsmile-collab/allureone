@@ -586,7 +586,7 @@ function meta_ads_format_time(?string $raw): string
 /**
  * @return array{ok:bool,error:string,accounts:list<array<string,mixed>>,ads:list<array<string,mixed>>}
  */
-function meta_ads_load(string $period = 'last_14'): array
+function meta_ads_load(string $period = 'last_14', bool $includeInactive = false): array
 {
     $period = meta_ads_normalize_period($period);
     $settings = meta_ads_settings();
@@ -642,7 +642,7 @@ function meta_ads_load(string $period = 'last_14'): array
             'funding' => $prepaidBalance !== null ? '' : $fundingDisplay,
         ];
 
-        $includeOff = $period === 'maximum';
+        $includeOff = $includeInactive || $period === 'maximum';
         $nextPath = $id . '/ads';
         $query = [
             'fields' => 'id,name,effective_status,created_time,campaign{name,daily_budget,lifetime_budget},adset{name,daily_budget,lifetime_budget},' . meta_ads_insights_field($period),
@@ -708,6 +708,36 @@ function meta_ads_load(string $period = 'last_14'): array
             unset($nextQuery['access_token']);
             $query = $nextQuery;
         }
+    }
+
+    if ($includeInactive && $ads !== []) {
+        $campaignSpend = [];
+        foreach ($ads as $ad) {
+            if (!is_array($ad)) {
+                continue;
+            }
+            $campaignName = trim((string) ($ad['campaign'] ?? ''));
+            if ($campaignName === '') {
+                $campaignName = '—';
+            }
+            $groupKey = ((string) ($ad['account'] ?? '')) . "\n" . $campaignName;
+            if (!isset($campaignSpend[$groupKey])) {
+                $campaignSpend[$groupKey] = 0.0;
+            }
+            $campaignSpend[$groupKey] += (float) ($ad['spend_amount'] ?? 0);
+        }
+        $ads = array_values(array_filter(
+            $ads,
+            static function (array $ad) use ($campaignSpend): bool {
+                $campaignName = trim((string) ($ad['campaign'] ?? ''));
+                if ($campaignName === '') {
+                    $campaignName = '—';
+                }
+                $groupKey = ((string) ($ad['account'] ?? '')) . "\n" . $campaignName;
+
+                return (($campaignSpend[$groupKey] ?? 0.0) > 0.0);
+            }
+        ));
     }
 
     if ($accounts === [] && $errors !== []) {

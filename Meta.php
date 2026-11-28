@@ -9,9 +9,12 @@ $pageTitle = 'Meta Ads';
 $activeNav = 'meta_ads';
 $periodOptions = meta_ads_period_options();
 $selectedPeriod = meta_ads_normalize_period((string) ($_GET['period'] ?? 'last_14'));
-$loaded = meta_ads_load($selectedPeriod);
+$showInactiveAds = isset($_GET['inactive']) && (string) $_GET['inactive'] === '1';
+$loaded = meta_ads_load($selectedPeriod, $showInactiveAds);
 $accounts = is_array($loaded['accounts'] ?? null) ? $loaded['accounts'] : [];
 $ads = is_array($loaded['ads'] ?? null) ? $loaded['ads'] : [];
+$showCampaignTotal = $showInactiveAds || $selectedPeriod === 'maximum';
+$adsHeading = ($showInactiveAds || $selectedPeriod === 'maximum') ? 'Ads' : 'Active ads';
 
 require __DIR__ . '/includes/layout_start.php';
 ?>
@@ -114,6 +117,27 @@ require __DIR__ . '/includes/layout_start.php';
   gap: 0.35rem 1rem;
   margin-left: auto;
 }
+.meta-inactive {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.45rem 0.65rem;
+  margin: 0;
+}
+.meta-inactive label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin: 0;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: #12263a;
+  cursor: pointer;
+}
+.meta-inactive .btn {
+  min-height: 34px;
+  padding: 0.3rem 0.75rem;
+}
 .meta-cols label {
   display: inline-flex;
   align-items: center;
@@ -171,7 +195,15 @@ require __DIR__ . '/includes/layout_start.php';
 
 <div class="card meta-ads-card" style="margin-top:1rem">
     <div class="card__head meta-ads-head">
-        <span><?= $selectedPeriod === 'maximum' ? 'Ads' : 'Active ads' ?><?= $ads !== [] ? ' (' . count($ads) . ')' : '' ?></span>
+        <span><?= e($adsHeading) ?><?= $ads !== [] ? ' (' . count($ads) . ')' : '' ?></span>
+        <form method="get" action="Meta.php" class="meta-inactive">
+            <input type="hidden" name="period" value="<?= e($selectedPeriod) ?>">
+            <label>
+                <input type="checkbox" name="inactive" value="1"<?= $showInactiveAds ? ' checked' : '' ?>>
+                Show inactive ads
+            </label>
+            <button type="submit" class="btn btn--primary">Apply</button>
+        </form>
         <div class="meta-range">
             <button type="button" class="meta-range__btn" id="metaRangeBtn" aria-expanded="false" aria-controls="metaRangeMenu">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
@@ -182,6 +214,9 @@ require __DIR__ . '/includes/layout_start.php';
                 <span aria-hidden="true">▾</span>
             </button>
             <form method="get" action="Meta.php" class="meta-range__menu" id="metaRangeMenu" hidden>
+                <?php if ($showInactiveAds): ?>
+                    <input type="hidden" name="inactive" value="1">
+                <?php endif; ?>
                 <?php foreach ($periodOptions as $periodKey => $periodLabel): ?>
                     <label>
                         <input type="radio" name="period" value="<?= e($periodKey) ?>"<?= $selectedPeriod === $periodKey ? ' checked' : '' ?> onchange="this.form.submit()">
@@ -193,9 +228,9 @@ require __DIR__ . '/includes/layout_start.php';
     </div>
     <div class="card__body">
         <?php if ($accounts === []): ?>
-            <p class="empty">Active ads appear after Meta Ads is connected.</p>
+            <p class="empty">Ads appear after Meta Ads is connected.</p>
         <?php elseif ($ads === []): ?>
-            <p class="empty"><?= $selectedPeriod === 'maximum' ? 'No ads.' : 'No active ads.' ?></p>
+            <p class="empty"><?= $showInactiveAds ? 'No campaigns with spend for this period.' : ($selectedPeriod === 'maximum' ? 'No ads.' : 'No active ads.') ?></p>
         <?php else: ?>
             <div class="table-wrap">
                 <table class="data meta-ads-table" id="metaAdsTable">
@@ -210,7 +245,7 @@ require __DIR__ . '/includes/layout_start.php';
                             <th>Leads</th>
                             <th>Budget</th>
                             <th>Amount spent</th>
-                            <?php if ($selectedPeriod === 'maximum'): ?>
+                            <?php if ($showCampaignTotal): ?>
                                 <th>Total amount</th>
                             <?php endif; ?>
                             <th class="meta-col-impressions">Impressions</th>
@@ -260,7 +295,7 @@ require __DIR__ . '/includes/layout_start.php';
                                 <td><?= (int) ($ad['leads'] ?? 0) ?></td>
                                 <td><?= e((string) ($ad['budget'] ?? '—')) ?></td>
                                 <td><?= e((string) ($ad['spend'] ?? '—')) ?></td>
-                                <?php if ($selectedPeriod === 'maximum' && $index === 0): ?>
+                                <?php if ($showCampaignTotal && $index === 0): ?>
                                     <td class="meta-campaign" rowspan="<?= $groupCount ?>"><?= e($campaignTotal) ?></td>
                                 <?php endif; ?>
                                 <td class="meta-col-impressions"><?= e((string) ($ad['impressions'] ?? '0')) ?></td>

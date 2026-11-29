@@ -75,6 +75,7 @@ CREATE TABLE IF NOT EXISTS allureone_meta_form_config (
   BranchId INT NOT NULL,
   meta_form_id VARCHAR(64) NOT NULL,
   campaign_name VARCHAR(255) NULL,
+  campaign_ids VARCHAR(400) NULL,
   CreatedBy INT NULL,
   CreatedDate DATETIME NOT NULL,
   UpdatedBy INT NULL,

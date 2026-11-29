@@ -138,6 +138,7 @@ CREATE TABLE IF NOT EXISTS allureone_meta_form_config (
   BranchId INT NOT NULL,
   meta_form_id VARCHAR(64) NOT NULL,
   campaign_name VARCHAR(255) NULL,
+  campaign_ids VARCHAR(400) NULL,
   CreatedBy INT NULL,
   CreatedDate DATETIME NOT NULL,
   UpdatedBy INT NULL,
@@ -478,6 +479,9 @@ try {
         $metaFormColSet = is_array($metaFormCols) ? array_flip(array_map('strval', $metaFormCols)) : [];
         if (!isset($metaFormColSet['campaign_name'])) {
             $pdo->exec('ALTER TABLE allureone_meta_form_config ADD COLUMN campaign_name VARCHAR(255) NULL AFTER meta_form_id');
+        }
+        if (!isset($metaFormColSet['campaign_ids'])) {
+            $pdo->exec('ALTER TABLE allureone_meta_form_config ADD COLUMN campaign_ids VARCHAR(400) NULL AFTER campaign_name');
         }
     }
 

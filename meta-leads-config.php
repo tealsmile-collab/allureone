@@ -21,7 +21,7 @@ if (isset($flash[$mk])) {
 }
 
 /**
- * Ensure config table + campaign_name column exist.
+ * Ensure config table + campaign_name / campaign_ids columns exist.
  */
 function meta_form_config_ensure_table(PDO $pdo): void
 {
@@ -40,6 +40,7 @@ function meta_form_config_ensure_table(PDO $pdo): void
               BranchId INT NOT NULL,
               meta_form_id VARCHAR(64) NOT NULL,
               campaign_name VARCHAR(255) NULL,
+              campaign_ids VARCHAR(400) NULL,
               CreatedBy INT NULL,
               CreatedDate DATETIME NOT NULL,
               UpdatedBy INT NULL,
@@ -59,6 +60,9 @@ function meta_form_config_ensure_table(PDO $pdo): void
         $colSet = is_array($cols) ? array_flip(array_map('strval', $cols)) : [];
         if (!isset($colSet['campaign_name'])) {
             $pdo->exec('ALTER TABLE allureone_meta_form_config ADD COLUMN campaign_name VARCHAR(255) NULL AFTER meta_form_id');
+        }
+        if (!isset($colSet['campaign_ids'])) {
+            $pdo->exec('ALTER TABLE allureone_meta_form_config ADD COLUMN campaign_ids VARCHAR(400) NULL AFTER campaign_name');
         }
     }
     $done = true;
@@ -90,6 +94,29 @@ function meta_form_config_parse_ids(string $raw): array
     return $out;
 }
 
+/**
+ * Normalize comma-separated campaign IDs into a VARCHAR(400)-safe string.
+ */
+function meta_form_config_normalize_campaign_ids(string $raw): string
+{
+    $parts = preg_split('/[\s,;]+/', trim($raw)) ?: [];
+    $out = [];
+    $seen = [];
+    foreach ($parts as $p) {
+        $id = trim((string) $p);
+        if ($id === '' || !preg_match('/^\d{1,64}$/', $id)) {
+            continue;
+        }
+        if (isset($seen[$id])) {
+            continue;
+        }
+        $seen[$id] = true;
+        $out[] = $id;
+    }
+
+    return implode(',', $out);
+}
+
 meta_form_config_ensure_table($pdo);
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -101,8 +128,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $rawIds = isset($_POST['meta_form_ids']) ? (string) $_POST['meta_form_ids'] : '';
         $formIds = meta_form_config_parse_ids($rawIds);
         $campaignName = isset($_POST['campaign_name']) ? trim((string) $_POST['campaign_name']) : '';
+        $campaignIdsRaw = isset($_POST['campaign_ids']) ? trim((string) $_POST['campaign_ids']) : '';
+        $campaignIds = meta_form_config_normalize_campaign_ids($campaignIdsRaw);
         if (function_exists('mb_strlen') ? mb_strlen($campaignName) > 255 : strlen($campaignName) > 255) {
             $message = 'Campaign name must be at most 255 characters.';
+            $messageType = 'error';
+        } elseif ((function_exists('mb_strlen') ? mb_strlen($campaignIds) : strlen($campaignIds)) > 400) {
+            $message = 'Campaign IDs must be at most 400 characters.';
+            $messageType = 'error';
+        } elseif ($campaignIdsRaw !== '' && $campaignIds === '') {
+            $message = 'Campaign IDs must be numeric and comma-separated.';
             $messageType = 'error';
         }
 
@@ -168,15 +203,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     );
                     $ins = $pdo->prepare(
                         'INSERT INTO allureone_meta_form_config
-                         (BranchId, meta_form_id, campaign_name, CreatedBy, CreatedDate, UpdatedBy, UpdatedDate, IsActive)
-                         VALUES (:b, :f, :c, :cb, :cd, NULL, NULL, 1)'
+                         (BranchId, meta_form_id, campaign_name, campaign_ids, CreatedBy, CreatedDate, UpdatedBy, UpdatedDate, IsActive)
+                         VALUES (:b, :f, :c, :ids, :cb, :cd, NULL, NULL, 1)'
                     );
                     $reactivate = $pdo->prepare(
                         'UPDATE allureone_meta_form_config
-                         SET BranchId = :b, campaign_name = :c, IsActive = 1, UpdatedBy = :u, UpdatedDate = :ud
+                         SET BranchId = :b, campaign_name = :c, campaign_ids = :ids, IsActive = 1, UpdatedBy = :u, UpdatedDate = :ud
                          WHERE id = :id'
                     );
                     $campaignDb = $campaignName !== '' ? $campaignName : null;
+                    $campaignIdsDb = $campaignIds !== '' ? $campaignIds : null;
 
                     foreach ($formIds as $fid) {
                         $find->execute(['f' => $fid]);
@@ -185,6 +221,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                             $reactivate->execute([
                                 'b' => $branchId,
                                 'c' => $campaignDb,
+                                'ids' => $campaignIdsDb,
                                 'u' => $userId,
                                 'ud' => $now,
                                 'id' => (int) $existing['id'],
@@ -194,21 +231,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                                 'b' => $branchId,
                                 'f' => $fid,
                                 'c' => $campaignDb,
+                                'ids' => $campaignIdsDb,
                                 'cb' => $userId,
                                 'cd' => $now,
                             ]);
                         }
                     }
 
-                    // Keep campaign name consistent for all active rows of this branch
+                    // Keep campaign fields consistent for all active rows of this branch
                     if ($formIds !== []) {
                         $syncCamp = $pdo->prepare(
                             'UPDATE allureone_meta_form_config
-                             SET campaign_name = :c, UpdatedBy = :u, UpdatedDate = :ud
+                             SET campaign_name = :c, campaign_ids = :ids, UpdatedBy = :u, UpdatedDate = :ud
                              WHERE BranchId = :b AND IsActive = 1'
                         );
                         $syncCamp->execute([
                             'c' => $campaignDb,
+                            'ids' => $campaignIdsDb,
                             'u' => $userId,
                             'ud' => $now,
                             'b' => $branchId,
@@ -246,9 +285,11 @@ $branches = $pdo->query(
 $formIdsByBranch = [];
 /** @var array<int, string> $campaignByBranch */
 $campaignByBranch = [];
+/** @var array<int, string> $campaignIdsByBranch */
+$campaignIdsByBranch = [];
 try {
     $cfgRows = $pdo->query(
-        'SELECT BranchId, meta_form_id, campaign_name
+        'SELECT BranchId, meta_form_id, campaign_name, campaign_ids
          FROM allureone_meta_form_config
          WHERE IsActive = 1
          ORDER BY id ASC'
@@ -257,6 +298,7 @@ try {
         $bid = (int) ($row['BranchId'] ?? 0);
         $fid = trim((string) ($row['meta_form_id'] ?? ''));
         $camp = trim((string) ($row['campaign_name'] ?? ''));
+        $campIds = trim((string) ($row['campaign_ids'] ?? ''));
         if ($bid <= 0 || $fid === '') {
             continue;
         }
@@ -266,6 +308,9 @@ try {
         $formIdsByBranch[$bid][] = $fid;
         if ($camp !== '' && !isset($campaignByBranch[$bid])) {
             $campaignByBranch[$bid] = $camp;
+        }
+        if ($campIds !== '' && !isset($campaignIdsByBranch[$bid])) {
+            $campaignIdsByBranch[$bid] = $campIds;
         }
     }
 } catch (PDOException $e) {
@@ -285,7 +330,7 @@ require __DIR__ . '/includes/layout_start.php';
     <div class="card__head">Meta Ad lead form IDs by branch</div>
     <div class="card__body" style="padding:1rem">
         <p class="main__meta" style="margin:0 0 1rem">
-            Add campaign name and one or more Meta form IDs per branch. One form ID can belong to only one branch; a branch can have many form IDs.
+            Add campaign name, comma-separated campaign IDs, and one or more Meta form IDs per branch. One form ID can belong to only one branch; a branch can have many form IDs.
         </p>
         <?php if ($branches === []): ?>
             <p class="empty">No active branches.</p>
@@ -296,6 +341,7 @@ require __DIR__ . '/includes/layout_start.php';
                         <tr>
                             <th>Branch</th>
                             <th>Campaign name</th>
+                            <th>Campaign IDs</th>
                             <th>Meta form IDs</th>
                         </tr>
                     </thead>
@@ -311,6 +357,7 @@ require __DIR__ . '/includes/layout_start.php';
                             }
                             $ids = $formIdsByBranch[$bid] ?? [];
                             $campaign = $campaignByBranch[$bid] ?? '';
+                            $campaignIdsValue = $campaignIdsByBranch[$bid] ?? '';
                             ?>
                             <tr data-branch-id="<?= $bid ?>">
                                 <td><?= e($label) ?></td>
@@ -318,6 +365,12 @@ require __DIR__ . '/includes/layout_start.php';
                                     <input class="meta-campaign-input" type="text" name="campaign_name" maxlength="255"
                                            placeholder="Campaign name"
                                            value="<?= e($campaign) ?>"
+                                           form="meta-form-<?= $bid ?>">
+                                </td>
+                                <td>
+                                    <input class="meta-campaign-ids-input" type="text" name="campaign_ids" maxlength="400"
+                                           placeholder="e.g. 123,456,789"
+                                           value="<?= e($campaignIdsValue) ?>"
                                            form="meta-form-<?= $bid ?>">
                                 </td>
                                 <td>
@@ -361,7 +414,8 @@ require __DIR__ . '/includes/layout_start.php';
     vertical-align: top;
     padding: 0.55rem 0.5rem;
 }
-.meta-campaign-input {
+.meta-campaign-input,
+.meta-campaign-ids-input {
     width: 100%;
     min-width: 10rem;
     max-width: 18rem;
@@ -369,6 +423,11 @@ require __DIR__ . '/includes/layout_start.php';
     border: 1px solid #c9d2de;
     border-radius: 6px;
     font-size: 0.9rem;
+}
+.meta-campaign-ids-input {
+    max-width: 22rem;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.85rem;
 }
 .meta-form-row {
     display: flex;

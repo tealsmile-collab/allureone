@@ -95,6 +95,7 @@ CREATE TABLE IF NOT EXISTS allureone_users (
   GoogleAdsView TINYINT(1) NOT NULL DEFAULT 0,
   MetaAds TINYINT(1) NOT NULL DEFAULT 0,
   CrmSegments TINYINT(1) NOT NULL DEFAULT 0,
+  BranchVisits TINYINT(1) NOT NULL DEFAULT 0,
   PRIMARY KEY (id),
   UNIQUE KEY uq_allureone_login (loginname),
   KEY idx_user_branch (BranchId),
@@ -110,6 +111,25 @@ CREATE TABLE IF NOT EXISTS allureone_user_branch (
   branch_id INT NOT NULL,
   PRIMARY KEY (user_id, branch_id),
   KEY idx_user_branch_branch (branch_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+SQL
+    ,
+    'branch_visits' => <<<SQL
+CREATE TABLE IF NOT EXISTS allureone_branch_visits (
+  id INT NOT NULL AUTO_INCREMENT,
+  BranchId INT NOT NULL,
+  UserId INT NOT NULL,
+  Remarks VARCHAR(200) NOT NULL,
+  VisitDate DATE NOT NULL,
+  CreatedBy INT NULL,
+  CreatedDate DATETIME NOT NULL,
+  PRIMARY KEY (id),
+  KEY idx_branch_visits_branch (BranchId),
+  KEY idx_branch_visits_user (UserId),
+  KEY idx_branch_visits_date (VisitDate),
+  KEY idx_branch_visits_month (VisitDate, UserId, BranchId),
+  CONSTRAINT fk_branch_visits_branch FOREIGN KEY (BranchId) REFERENCES allureone_branch (id),
+  CONSTRAINT fk_branch_visits_user FOREIGN KEY (UserId) REFERENCES allureone_users (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
 SQL
     ,
@@ -456,6 +476,9 @@ try {
     if (!isset($userColSet['MetaAds'])) {
         $pdo->exec('ALTER TABLE allureone_users ADD COLUMN MetaAds TINYINT(1) NOT NULL DEFAULT 0 AFTER CrmSegments');
     }
+    if (!isset($userColSet['BranchVisits'])) {
+        $pdo->exec('ALTER TABLE allureone_users ADD COLUMN BranchVisits TINYINT(1) NOT NULL DEFAULT 0 AFTER MetaAds');
+    }
 
     $saleRecordTable = (int) $pdo->query(
         "SELECT COUNT(*) FROM information_schema.TABLES
@@ -463,6 +486,14 @@ try {
     )->fetchColumn();
     if ($saleRecordTable === 0) {
         $pdo->exec($statements['salerecord']);
+    }
+
+    $branchVisitsTable = (int) $pdo->query(
+        "SELECT COUNT(*) FROM information_schema.TABLES
+         WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'allureone_branch_visits'"
+    )->fetchColumn();
+    if ($branchVisitsTable === 0) {
+        $pdo->exec($statements['branch_visits']);
     }
 
     $metaFormConfigTable = (int) $pdo->query(

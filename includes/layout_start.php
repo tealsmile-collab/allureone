@@ -20,6 +20,7 @@ $canMetaAds = can_access_meta_ads($user);
 $canCrmSegments = can_access_crm_segments($user);
 $canHr = can_access_hr($user);
 $canHrAttendance = can_access_hr_attendance($user);
+$canBranchVisits = can_access_branch_visits($user);
 $homeHref = allureone_home_path_for_user($user);
 $appCssPath = __DIR__ . '/../assets/css/app.css';
 $appCssVer = is_file($appCssPath) ? (string) filemtime($appCssPath) : '1';
@@ -104,6 +105,9 @@ $appCssVer = is_file($appCssPath) ? (string) filemtime($appCssPath) : '1';
             <?php endif; ?>
             <?php if ($user && !$isAccountsRole && !$isFranchiseOfficerRole && !$isAppointmentStaffRole && in_array($userRoleId, [ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER], true)): ?>
                 <a class="sidebar__link<?= ($activeNav === 'sales_target') ? ' is-active' : '' ?>" href="sales_target.php">Sales target</a>
+            <?php endif; ?>
+            <?php if ($canBranchVisits): ?>
+                <a class="sidebar__link<?= ($activeNav === 'visits') ? ' is-active' : '' ?>" href="visits.php">Visits</a>
             <?php endif; ?>
             <?php if ($user && !$isAccountsRole && !$isFranchiseOfficerRole && !$isAppointmentStaffRole && ((int) ($user['role_id'] ?? 0) === ROLE_SUPERADMIN)): ?>
                 <a class="sidebar__link<?= ($activeNav === 'branch') ? ' is-active' : '' ?>" href="branch_master.php">Branch Master</a>

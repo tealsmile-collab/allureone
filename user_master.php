@@ -6,6 +6,14 @@ require_once __DIR__ . '/includes/work_branch.php';
 require_superadmin();
 
 $pdo = db();
+$userCols = $pdo->query(
+    "SELECT COLUMN_NAME FROM information_schema.COLUMNS
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'allureone_users'"
+)->fetchAll(PDO::FETCH_COLUMN);
+$userColSet = is_array($userCols) ? array_flip(array_map('strval', $userCols)) : [];
+if (!isset($userColSet['BranchVisits'])) {
+    $pdo->exec('ALTER TABLE allureone_users ADD COLUMN BranchVisits TINYINT(1) NOT NULL DEFAULT 0');
+}
 $message = '';
 $messageType = '';
 
@@ -38,7 +46,7 @@ $editId = isset($_GET['edit']) ? (int) $_GET['edit'] : 0;
 $editRow = null;
 if ($editId > 0) {
     $es = $pdo->prepare(
-        'SELECT id, loginname, FullName, MobileNo, EmailId, BranchId, RoleId, isactive, RecordSale, MetaConfig, GoogleAdsView, MetaAds, CrmSegments FROM allureone_users WHERE id = :id LIMIT 1'
+        'SELECT id, loginname, FullName, MobileNo, EmailId, BranchId, RoleId, isactive, RecordSale, MetaConfig, GoogleAdsView, MetaAds, CrmSegments, BranchVisits FROM allureone_users WHERE id = :id LIMIT 1'
     );
     $es->execute(['id' => $editId]);
     $editRow = $es->fetch();
@@ -105,6 +113,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $googleAdsView = isset($_POST['google_ads_view']) ? 1 : 0;
             $metaAds = isset($_POST['meta_ads']) ? 1 : 0;
             $crmSegments = isset($_POST['crm_segments']) ? 1 : 0;
+            $branchVisits = isset($_POST['branch_visits']) ? 1 : 0;
             if ($userId < 1) {
                 $message = 'Invalid user.';
                 $messageType = 'error';
@@ -164,7 +173,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                                         $hash = password_hash($password, PASSWORD_DEFAULT);
                                         $upd = $pdo->prepare(
                                             'UPDATE allureone_users SET loginname = :l, password = :p, FullName = :f,
-                                             MobileNo = :m, EmailId = :e, BranchId = :b, RoleId = :r, isactive = :a, RecordSale = :rs, MetaConfig = :mc, GoogleAdsView = :gav, MetaAds = :ma, CrmSegments = :cs WHERE id = :id'
+                                             MobileNo = :m, EmailId = :e, BranchId = :b, RoleId = :r, isactive = :a, RecordSale = :rs, MetaConfig = :mc, GoogleAdsView = :gav, MetaAds = :ma, CrmSegments = :cs, BranchVisits = :bv WHERE id = :id'
                                         );
                                         $upd->execute([
                                             'l' => $loginname,
@@ -180,12 +189,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                                             'gav' => $googleAdsView,
                                             'ma' => $metaAds,
                                             'cs' => $crmSegments,
+                                            'bv' => $branchVisits,
                                             'id' => $userId,
                                         ]);
                                     } else {
                                         $upd = $pdo->prepare(
                                             'UPDATE allureone_users SET loginname = :l, FullName = :f,
-                                             MobileNo = :m, EmailId = :e, BranchId = :b, RoleId = :r, isactive = :a, RecordSale = :rs, MetaConfig = :mc, GoogleAdsView = :gav, MetaAds = :ma, CrmSegments = :cs WHERE id = :id'
+                                             MobileNo = :m, EmailId = :e, BranchId = :b, RoleId = :r, isactive = :a, RecordSale = :rs, MetaConfig = :mc, GoogleAdsView = :gav, MetaAds = :ma, CrmSegments = :cs, BranchVisits = :bv WHERE id = :id'
                                         );
                                         $upd->execute([
                                             'l' => $loginname,
@@ -200,6 +210,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                                             'gav' => $googleAdsView,
                                             'ma' => $metaAds,
                                             'cs' => $crmSegments,
+                                            'bv' => $branchVisits,
                                             'id' => $userId,
                                         ]);
                                     }
@@ -245,6 +256,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $googleAdsView = isset($_POST['google_ads_view']) ? 1 : 0;
             $metaAds = isset($_POST['meta_ads']) ? 1 : 0;
             $crmSegments = isset($_POST['crm_segments']) ? 1 : 0;
+            $branchVisits = isset($_POST['branch_visits']) ? 1 : 0;
             $branchForDb = null;
             if ($branchId > 0) {
                 $bchk = $pdo->prepare('SELECT COUNT(*) FROM allureone_branch WHERE id = :id AND isActive = 1');
@@ -268,8 +280,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $hash = password_hash($passwordForHash, PASSWORD_DEFAULT);
                     try {
                         $ins = $pdo->prepare(
-                            'INSERT INTO allureone_users (loginname, password, FullName, MobileNo, EmailId, BranchId, RoleId, isactive, RecordSale, MetaConfig, GoogleAdsView, MetaAds, CrmSegments)
-                             VALUES (:l, :p, :f, :m, :e, :b, :r, 1, :rs, :mc, :gav, :ma, :cs)'
+                            'INSERT INTO allureone_users (loginname, password, FullName, MobileNo, EmailId, BranchId, RoleId, isactive, RecordSale, MetaConfig, GoogleAdsView, MetaAds, CrmSegments, BranchVisits)
+                             VALUES (:l, :p, :f, :m, :e, :b, :r, 1, :rs, :mc, :gav, :ma, :cs, :bv)'
                         );
                         $ins->execute([
                             'l' => $loginname,
@@ -284,6 +296,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                             'gav' => $googleAdsView,
                             'ma' => $metaAds,
                             'cs' => $crmSegments,
+                            'bv' => $branchVisits,
                         ]);
                         work_branch_save(
                             (int) $pdo->lastInsertId(),
@@ -479,6 +492,12 @@ require __DIR__ . '/includes/layout_start.php';
                     CRM Segments
                 </label>
             </div>
+            <div class="form__row form__row--check">
+                <label class="check-label">
+                    <input type="checkbox" name="branch_visits" value="1"<?= ((int) ($editRow['BranchVisits'] ?? 0) === 1) ? ' checked' : '' ?>>
+                    Branch Visits
+                </label>
+            </div>
             <div class="form__actions">
                 <button class="btn btn--primary" type="submit">Save changes</button>
                 <a class="btn btn--ghost" href="user_master.php">Cancel</a>
@@ -613,6 +632,12 @@ $newUserOpen = (!$editId && ($_SERVER['REQUEST_METHOD'] === 'POST') && (($_POST[
                 <label class="check-label">
                     <input type="checkbox" name="crm_segments" value="1"<?= (!$editId && isset($_POST['crm_segments']) && ($_POST['_action'] ?? '') === 'create') ? ' checked' : '' ?>>
                     CRM Segments
+                </label>
+            </div>
+            <div class="form__row form__row--check">
+                <label class="check-label">
+                    <input type="checkbox" name="branch_visits" value="1"<?= (!$editId && isset($_POST['branch_visits']) && ($_POST['_action'] ?? '') === 'create') ? ' checked' : '' ?>>
+                    Branch Visits
                 </label>
             </div>
             <button class="btn btn--primary" type="submit">Create user</button>

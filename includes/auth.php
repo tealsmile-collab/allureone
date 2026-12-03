@@ -215,6 +215,30 @@ function can_access_expense(?array $user = null): bool
     return is_array($user ?? current_user());
 }
 
+function can_access_branch_visits(?array $user = null): bool
+{
+    $u = $user ?? current_user();
+    if (!is_array($u)) {
+        return false;
+    }
+    $roleId = (int) ($u['role_id'] ?? 0);
+    if ($roleId === ROLE_SUPERADMIN || $roleId === ROLE_ADMIN) {
+        return true;
+    }
+
+    return !empty($u['branch_visits']);
+}
+
+function require_branch_visits_access(): void
+{
+    require_login();
+    if (!can_access_branch_visits()) {
+        http_response_code(403);
+        echo '<!DOCTYPE html><html><head><meta charset="utf-8"><title>Forbidden</title></head><body><p>Access denied. Branch Visits permission required.</p><p><a href="' . htmlspecialchars(allureone_home_path_for_user(), ENT_QUOTES, 'UTF-8') . '">Home</a></p></body></html>';
+        exit;
+    }
+}
+
 function csrf_token(): string
 {
     if (empty($_SESSION['_csrf'])) {
@@ -246,6 +270,7 @@ function current_user(): ?array
         'google_ads_view' => !empty($_SESSION['google_ads_view']),
         'meta_ads' => !empty($_SESSION['meta_ads']),
         'crm_segments' => !empty($_SESSION['crm_segments']),
+        'branch_visits' => !empty($_SESSION['branch_visits']),
         'invoice_cancellation_disabled' => !empty($_SESSION['invoice_cancellation_disabled']),
     ];
 }
@@ -337,6 +362,8 @@ function login_user(array $row): void
     $_SESSION['meta_ads'] = ((int) $metaAds === 1);
     $crmSegments = $row['crm_segments'] ?? $row['CrmSegments'] ?? 0;
     $_SESSION['crm_segments'] = ((int) $crmSegments === 1);
+    $branchVisits = $row['branch_visits'] ?? $row['BranchVisits'] ?? 0;
+    $_SESSION['branch_visits'] = ((int) $branchVisits === 1);
 }
 
 /** Stable synthetic user id for Dingg-only login (no allureone_users row). */

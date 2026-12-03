@@ -39,6 +39,10 @@ function allureone_ensure_user_permission_columns(PDO $pdo): void
         if (!$cols) {
             $pdo->exec('ALTER TABLE allureone_users ADD COLUMN MetaAds TINYINT(1) NOT NULL DEFAULT 0 AFTER CrmSegments');
         }
+        $cols = $pdo->query("SHOW COLUMNS FROM allureone_users LIKE 'BranchVisits'")->fetch();
+        if (!$cols) {
+            $pdo->exec('ALTER TABLE allureone_users ADD COLUMN BranchVisits TINYINT(1) NOT NULL DEFAULT 0 AFTER MetaAds');
+        }
         $cols = $pdo->query("SHOW COLUMNS FROM allureone_branch LIKE 'MonthlyTarget'")->fetch();
         if (!$cols) {
             $pdo->exec('ALTER TABLE allureone_branch ADD COLUMN MonthlyTarget DECIMAL(20,2) NULL AFTER enableSaleRecord');
@@ -49,6 +53,22 @@ function allureone_ensure_user_permission_columns(PDO $pdo): void
               branch_id INT NOT NULL,
               PRIMARY KEY (user_id, branch_id),
               KEY idx_user_branch_branch (branch_id)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+        );
+        $pdo->exec(
+            'CREATE TABLE IF NOT EXISTS allureone_branch_visits (
+              id INT NOT NULL AUTO_INCREMENT,
+              BranchId INT NOT NULL,
+              UserId INT NOT NULL,
+              Remarks VARCHAR(200) NOT NULL,
+              VisitDate DATE NOT NULL,
+              CreatedBy INT NULL,
+              CreatedDate DATETIME NOT NULL,
+              PRIMARY KEY (id),
+              KEY idx_branch_visits_branch (BranchId),
+              KEY idx_branch_visits_user (UserId),
+              KEY idx_branch_visits_date (VisitDate),
+              KEY idx_branch_visits_month (VisitDate, UserId, BranchId)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
         );
     } catch (Throwable $e) {

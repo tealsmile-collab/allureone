@@ -403,7 +403,10 @@ require __DIR__ . '/includes/layout_start.php';
                        value="<?= e((string) ($editRow['MobileNo'] ?? '')) ?>">
             </div>
             <div class="form__row">
-                <label for="edit_password">New password <span class="hint">(optional)</span></label>
+                <div class="user-password-label-row">
+                    <label for="edit_password">New password <span class="hint">(optional)</span></label>
+                    <button type="button" class="btn btn--ghost btn--sm user-password-label__copy" data-password-label-copy data-password-target="edit_password" title="Copy password">Copy</button>
+                </div>
                 <div class="user-password-gen" data-password-gen data-name-input="edit_full_name" data-mobile-input="edit_mobile_no">
                     <input id="edit_password" name="password" type="password" maxlength="20" placeholder="Leave blank to keep current" autocomplete="new-password">
                     <button type="button" class="btn btn--ghost" data-password-generate>Generate</button>
@@ -537,7 +540,10 @@ $newUserOpen = (!$editId && ($_SERVER['REQUEST_METHOD'] === 'POST') && (($_POST[
                        value="<?= (!$editId && isset($_POST['mobile_no']) && ($_POST['_action'] ?? '') === 'create') ? e((string) $_POST['mobile_no']) : '' ?>">
             </div>
             <div class="form__row">
-                <label for="password">New password <span class="hint">(optional)</span></label>
+                <div class="user-password-label-row">
+                    <label for="password">New password <span class="hint">(optional)</span></label>
+                    <button type="button" class="btn btn--ghost btn--sm user-password-label__copy" data-password-label-copy data-password-target="password" title="Copy password">Copy</button>
+                </div>
                 <div class="user-password-gen" data-password-gen data-name-input="full_name" data-mobile-input="mobile_no">
                     <input id="password" name="password" type="password" maxlength="20" placeholder="Optional" autocomplete="new-password">
                     <button type="button" class="btn btn--ghost" data-password-generate>Generate</button>
@@ -730,6 +736,21 @@ $newUserOpen = (!$editId && ($_SERVER['REQUEST_METHOD'] === 'POST') && (($_POST[
 </div>
 
 <style>
+.user-password-label-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    margin-bottom: 0.35rem;
+}
+.user-password-label-row label {
+    margin: 0;
+}
+.user-password-label__copy {
+    padding: 0.15rem 0.55rem;
+    font-size: 0.8rem;
+    min-height: 0;
+}
 .user-password-gen {
     display: flex;
     align-items: center;
@@ -752,6 +773,57 @@ $newUserOpen = (!$editId && ($_SERVER['REQUEST_METHOD'] === 'POST') && (($_POST[
 </style>
 <script>
 (function () {
+    function copyPasswordValue(input, feedbackEl) {
+        var val = String((input && input.value) || '');
+        if (!val) {
+            window.alert('Password field is empty.');
+            return;
+        }
+        function done() {
+            if (!feedbackEl) {
+                return;
+            }
+            var oldText = feedbackEl.textContent || 'Copy';
+            var oldTitle = feedbackEl.getAttribute('title') || 'Copy password';
+            feedbackEl.textContent = 'Copied';
+            feedbackEl.setAttribute('title', 'Copied');
+            window.setTimeout(function () {
+                feedbackEl.textContent = oldText === 'Copied' ? 'Copy' : oldText;
+                feedbackEl.setAttribute('title', oldTitle === 'Copied' ? 'Copy password' : oldTitle);
+            }, 1200);
+        }
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(val).then(done).catch(function () {
+                input.type = 'text';
+                input.focus();
+                input.select();
+                try {
+                    document.execCommand('copy');
+                    done();
+                } catch (e) {}
+            });
+        } else {
+            input.type = 'text';
+            input.focus();
+            input.select();
+            try {
+                document.execCommand('copy');
+                done();
+            } catch (e) {}
+        }
+    }
+
+    document.querySelectorAll('[data-password-label-copy]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            var targetId = btn.getAttribute('data-password-target') || '';
+            var input = targetId ? document.getElementById(targetId) : null;
+            if (!input) {
+                return;
+            }
+            copyPasswordValue(input, btn);
+        });
+    });
+
     function pickRandom(chars, count) {
         var out = [];
         var i;

@@ -11,7 +11,7 @@ allurehr_ensure_employee_table();
 $user = current_user();
 $userBranchId = isset($user['branch_id']) && (int) $user['branch_id'] > 0 ? (int) $user['branch_id'] : 0;
 $roleId = (int) ($user['role_id'] ?? 0);
-$isHrAdmin = ($roleId === ROLE_SUPERADMIN || $roleId === ROLE_ADMIN);
+$isHrAdmin = ($roleId === ROLE_SUPERADMIN || $roleId === ROLE_ADMIN || $roleId === ROLE_AUDIT_ADMIN);
 
 $perPage = 20;
 $page = max(1, (int) ($_GET['page'] ?? 1));

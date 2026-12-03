@@ -208,7 +208,10 @@ INSERT INTO allureone_roles (id, RoleName, isActive) VALUES
   (3, 'manager', 1),
   (4, 'jr. manager', 1),
   (5, 'therapist', 1),
-  (6, 'housekeeping', 1)
+  (6, 'housekeeping', 1),
+  (7, 'Accounts', 1),
+  (8, 'Audit-Admin', 1),
+  (9, 'Franchise Officer', 1)
 ON DUPLICATE KEY UPDATE RoleName = VALUES(RoleName), isActive = VALUES(isActive);
 
 INSERT INTO allureone_branch (id, business_name, locality, vendor_id, isActive) VALUES

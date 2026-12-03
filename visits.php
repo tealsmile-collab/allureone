@@ -321,7 +321,7 @@ if ($tab === 'summary') {
          FROM allureone_users
          WHERE isactive = 1
            AND (
-             RoleId IN (' . (int) ROLE_SUPERADMIN . ', ' . (int) ROLE_ADMIN . ')
+             RoleId IN (' . (int) ROLE_SUPERADMIN . ', ' . (int) ROLE_ADMIN . ', ' . (int) ROLE_AUDIT_ADMIN . ')
              OR BranchVisits = 1
            )
          ORDER BY person_name ASC'

@@ -15,6 +15,7 @@ function db(): PDO
     $c = $config['db'];
     $pdo = allureone_connect_pdo_with_charset_fallback($c);
     allureone_ensure_user_permission_columns($pdo);
+    allureone_ensure_roles($pdo);
 
     return $pdo;
 }
@@ -73,6 +74,37 @@ function allureone_ensure_user_permission_columns(PDO $pdo): void
         );
     } catch (Throwable $e) {
         error_log('AllureOne: could not ensure user permission columns: ' . $e->getMessage());
+    }
+}
+
+function allureone_ensure_roles(PDO $pdo): void
+{
+    static $done = false;
+    if ($done) {
+        return;
+    }
+    $done = true;
+    try {
+        $roles = [
+            [1, 'Superadmin'],
+            [2, 'admin'],
+            [3, 'manager'],
+            [4, 'jr. manager'],
+            [5, 'therapist'],
+            [6, 'housekeeping'],
+            [7, 'Accounts'],
+            [8, 'Audit-Admin'],
+            [9, 'Franchise Officer'],
+        ];
+        $st = $pdo->prepare(
+            'INSERT INTO allureone_roles (id, RoleName, isActive) VALUES (?, ?, 1)
+             ON DUPLICATE KEY UPDATE RoleName = VALUES(RoleName), isActive = 1'
+        );
+        foreach ($roles as $role) {
+            $st->execute($role);
+        }
+    } catch (Throwable $e) {
+        error_log('AllureOne: could not ensure roles: ' . $e->getMessage());
     }
 }
 

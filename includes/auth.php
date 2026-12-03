@@ -8,6 +8,7 @@ const ROLE_JR_MANAGER = 4;
 const ROLE_THERAPIST = 5;
 const ROLE_HOUSEKEEPING = 6;
 const ROLE_ACCOUNTS = 7;
+const ROLE_AUDIT_ADMIN = 8;
 const ROLE_FRANCHISE_OFFICER = 9;
 
 function allureone_home_path_for_role(int $roleId): string
@@ -212,7 +213,15 @@ function can_access_appointments(?array $user = null): bool
 
 function can_access_expense(?array $user = null): bool
 {
-    return is_array($user ?? current_user());
+    $u = $user ?? current_user();
+    if (!is_array($u)) {
+        return false;
+    }
+    if ((int) ($u['role_id'] ?? 0) === ROLE_AUDIT_ADMIN) {
+        return false;
+    }
+
+    return true;
 }
 
 function can_access_branch_visits(?array $user = null): bool
@@ -222,7 +231,7 @@ function can_access_branch_visits(?array $user = null): bool
         return false;
     }
     $roleId = (int) ($u['role_id'] ?? 0);
-    if ($roleId === ROLE_SUPERADMIN || $roleId === ROLE_ADMIN) {
+    if ($roleId === ROLE_SUPERADMIN || $roleId === ROLE_ADMIN || $roleId === ROLE_AUDIT_ADMIN) {
         return true;
     }
 
@@ -329,6 +338,16 @@ function is_franchise_officer_role(?array $user = null): bool
     }
 
     return (int) ($u['role_id'] ?? 0) === ROLE_FRANCHISE_OFFICER;
+}
+
+function is_audit_admin_role(?array $user = null): bool
+{
+    $u = $user ?? current_user();
+    if (!is_array($u)) {
+        return false;
+    }
+
+    return (int) ($u['role_id'] ?? 0) === ROLE_AUDIT_ADMIN;
 }
 
 function require_not_franchise_officer_role(): void

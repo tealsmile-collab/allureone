@@ -9,6 +9,7 @@ $appName = $config['app']['name'];
 $user = current_user();
 $isAccountsRole = is_accounts_role($user);
 $isFranchiseOfficerRole = is_franchise_officer_role($user);
+$isAuditAdminRole = is_audit_admin_role($user);
 $isInvoiceCancellationEnabled = is_invoice_cancellation_enabled($user);
 $userRoleId = (int) ($user['role_id'] ?? 0);
 $isAppointmentStaffRole = ($userRoleId === ROLE_THERAPIST || $userRoleId === ROLE_HOUSEKEEPING);
@@ -67,7 +68,10 @@ $appCssVer = is_file($appCssPath) ? (string) filemtime($appCssPath) : '1';
             <?php $isAdminMenuRole = ($userRoleId === ROLE_SUPERADMIN || $userRoleId === ROLE_ADMIN); ?>
             <?php if (!$isAccountsRole && !$isFranchiseOfficerRole && !$isAppointmentStaffRole): ?>
                 <a class="sidebar__link<?= ($activeNav === 'dashboard') ? ' is-active' : '' ?>" href="dashboard.php">Dashboard</a>
-                <?php if ($isInvoiceCancellationEnabled): ?>
+                <?php if ($isAuditAdminRole && $canBranchVisits): ?>
+                    <a class="sidebar__link<?= ($activeNav === 'visits') ? ' is-active' : '' ?>" href="visits.php">Visits</a>
+                <?php endif; ?>
+                <?php if ($isInvoiceCancellationEnabled && !$isAuditAdminRole): ?>
                     <a class="sidebar__link<?= ($activeNav === 'invoice_cancellation') ? ' is-active' : '' ?>" href="invoice_cancellation.php">Invoice Cancellation</a>
                 <?php endif; ?>
             <?php endif; ?>
@@ -80,13 +84,13 @@ $appCssVer = is_file($appCssPath) ? (string) filemtime($appCssPath) : '1';
             <?php if ($userRoleId === ROLE_SUPERADMIN): ?>
                 <a class="sidebar__link<?= ($activeNav === 'invoice') ? ' is-active' : '' ?>" href="invoice.php">Invoice</a>
             <?php endif; ?>
-            <?php if ($user && !$isAccountsRole && !$isFranchiseOfficerRole && !$isAppointmentStaffRole && ((int) ($user['role_id'] ?? 0) === ROLE_SUPERADMIN || (int) ($user['role_id'] ?? 0) === ROLE_ADMIN)): ?>
+            <?php if ($user && !$isAccountsRole && !$isFranchiseOfficerRole && !$isAppointmentStaffRole && !$isAuditAdminRole && ((int) ($user['role_id'] ?? 0) === ROLE_SUPERADMIN || (int) ($user['role_id'] ?? 0) === ROLE_ADMIN)): ?>
                 <a class="sidebar__link<?= ($activeNav === 'franchise_leads') ? ' is-active' : '' ?>" href="Franchise-leads.php">Franchise Leads</a>
             <?php endif; ?>
             <?php if ($isFranchiseOfficerRole): ?>
                 <a class="sidebar__link<?= ($activeNav === 'franchise_leads') ? ' is-active' : '' ?>" href="Franchise-leads.php">Franchise Leads</a>
             <?php endif; ?>
-            <?php if ($user && !$isAccountsRole && !$isFranchiseOfficerRole && !$isAppointmentStaffRole && ((int) ($user['role_id'] ?? 0) === ROLE_SUPERADMIN || (int) ($user['role_id'] ?? 0) === ROLE_ADMIN || (int) ($user['role_id'] ?? 0) === ROLE_MANAGER)): ?>
+            <?php if ($user && !$isAccountsRole && !$isFranchiseOfficerRole && !$isAppointmentStaffRole && !$isAuditAdminRole && ((int) ($user['role_id'] ?? 0) === ROLE_SUPERADMIN || (int) ($user['role_id'] ?? 0) === ROLE_ADMIN || (int) ($user['role_id'] ?? 0) === ROLE_MANAGER)): ?>
                 <a class="sidebar__link<?= ($activeNav === 'leads') ? ' is-active' : '' ?>" href="leads.php">Leads</a>
                 <a class="sidebar__link<?= ($activeNav === 'crm') ? ' is-active' : '' ?>" href="crm.php">CRM</a>
             <?php endif; ?>
@@ -103,10 +107,10 @@ $appCssVer = is_file($appCssPath) ? (string) filemtime($appCssPath) : '1';
                 <a class="sidebar__link<?= ($activeNav === 'gift_codes') ? ' is-active' : '' ?>" href="gift_codes.php">Gift Card Sale</a>
                 <a class="sidebar__link<?= ($activeNav === 'utility') ? ' is-active' : '' ?>" href="utility.php">Utility</a>
             <?php endif; ?>
-            <?php if ($user && !$isAccountsRole && !$isFranchiseOfficerRole && !$isAppointmentStaffRole && in_array($userRoleId, [ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER], true)): ?>
+            <?php if ($user && !$isAccountsRole && !$isFranchiseOfficerRole && !$isAppointmentStaffRole && !$isAuditAdminRole && in_array($userRoleId, [ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER], true)): ?>
                 <a class="sidebar__link<?= ($activeNav === 'sales_target') ? ' is-active' : '' ?>" href="sales_target.php">Sales target</a>
             <?php endif; ?>
-            <?php if ($canBranchVisits): ?>
+            <?php if ($canBranchVisits && !$isAuditAdminRole): ?>
                 <a class="sidebar__link<?= ($activeNav === 'visits') ? ' is-active' : '' ?>" href="visits.php">Visits</a>
             <?php endif; ?>
             <?php if ($user && !$isAccountsRole && !$isFranchiseOfficerRole && !$isAppointmentStaffRole && ((int) ($user['role_id'] ?? 0) === ROLE_SUPERADMIN)): ?>

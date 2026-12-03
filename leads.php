@@ -21,17 +21,20 @@ if ($exportExcel && $roleId !== ROLE_SUPERADMIN) {
 
 require_once __DIR__ . '/includes/leads_helpers.php';
 require_once __DIR__ . '/includes/work_branch.php';
+require_once __DIR__ . '/includes/meta_ads.php';
 
 
 $rows = [];
 $detailRow = null;
 $totalLeads = 0;
 /**
- * Branch summary rows (admin). Includes amount_conv_raw (float, internal) for footer totals.
+ * Branch summary rows (admin). Includes amount_conv_raw / amount_spent_raw (float, internal) for footer totals.
  *
- * @var list<array{location:string,count:int,converted:int,amount_converted:string,amount_conv_raw:float}> $leadsBranchSummary
+ * @var list<array{location:string,count:int,converted:int,amount_converted:string,amount_conv_raw:float,amount_spent:string,amount_spent_raw:float}> $leadsBranchSummary
  */
 $leadsBranchSummary = [];
+/** Show Meta Amount spent column only when spend data was loaded successfully (hidden if token expired). */
+$leadsSummaryShowAmountSpent = false;
 /** @var array{received:int,converted:int,amount_total:string}|null Branch-scoped list conversion row (role 3); null if not loaded. */
 $leadsConversionSummary = null;
 /** Set in data try: meta leads has sourceName and/or campaign columns for Source filter. */
@@ -571,7 +574,7 @@ try {
             if ($qAmtBranch !== null) {
                 $convAmtSelectBr = 'SUM(CASE WHEN ' . $qStatus . ' = :br_summ_conv_a THEN CAST(TRIM(IFNULL(CAST(' . $qAmtBranch . ' AS CHAR), \'\')) AS DECIMAL(22, 4)) ELSE 0 END) AS conv_amt_sum';
             }
-            $aggSql = 'SELECT MAX(TRIM(IFNULL(br.`locality`,\'\'))) AS bn, COUNT(*) AS cnt, '
+            $aggSql = 'SELECT ' . $qMlBranchId . ' AS branch_id, MAX(TRIM(IFNULL(br.`locality`,\'\'))) AS bn, COUNT(*) AS cnt, '
                 . 'SUM(CASE WHEN ' . $qStatus . ' = :br_summ_conv_c THEN 1 ELSE 0 END) AS conv_cnt_branch, '
                 . $convAmtSelectBr . ' '
                 . 'FROM ' . META_LEADS_TABLE_SQL . ' ml'
@@ -585,8 +588,81 @@ try {
             }
             $aggStmt = db()->prepare($aggSql);
             $aggStmt->execute($aggBind);
-            while ($agr = $aggStmt->fetch(PDO::FETCH_ASSOC)) {
+            $summaryAggRows = $aggStmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+
+            /** @var array<int, list<string>> $campaignIdsByBranch */
+            $campaignIdsByBranch = [];
+            $allCampaignIds = [];
+            try {
+                $campCfgRows = db()->query(
+                    'SELECT BranchId, campaign_ids
+                     FROM allureone_meta_form_config
+                     WHERE IsActive = 1
+                       AND campaign_ids IS NOT NULL
+                       AND TRIM(campaign_ids) <> \'\''
+                )->fetchAll(PDO::FETCH_ASSOC) ?: [];
+                foreach ($campCfgRows as $campRow) {
+                    $cfgBid = (int) ($campRow['BranchId'] ?? 0);
+                    $rawIds = trim((string) ($campRow['campaign_ids'] ?? ''));
+                    if ($cfgBid <= 0 || $rawIds === '') {
+                        continue;
+                    }
+                    if (!isset($campaignIdsByBranch[$cfgBid])) {
+                        $campaignIdsByBranch[$cfgBid] = [];
+                    }
+                    foreach (preg_split('/[\s,;]+/', $rawIds) ?: [] as $cidPart) {
+                        $cid = preg_replace('/\D+/', '', (string) $cidPart) ?? '';
+                        if ($cid === '') {
+                            continue;
+                        }
+                        if (!in_array($cid, $campaignIdsByBranch[$cfgBid], true)) {
+                            $campaignIdsByBranch[$cfgBid][] = $cid;
+                        }
+                        $allCampaignIds[$cid] = true;
+                    }
+                }
+            } catch (Throwable $campCfgE) {
+                error_log('AllureOne leads summary campaign_ids load failed: ' . $campCfgE->getMessage());
+            }
+
+            $spendByCampaignId = [];
+            $leadsSummaryShowAmountSpent = false;
+            // Amount spent is Meta Ad spend — only relevant for Insta-Fb source.
+            if ($summarySourceSel === 'insta_fb' && $allCampaignIds !== []) {
+                $spendSince = sprintf('%04d-%02d-01', $summaryYear, $summaryMonth);
+                $spendUntilTs = strtotime($spendSince);
+                $spendUntil = $spendUntilTs !== false ? date('Y-m-t', $spendUntilTs) : $spendSince;
+                try {
+                    @set_time_limit(120);
+                    $spendRes = meta_ads_campaign_spend_by_ids(array_keys($allCampaignIds), $spendSince, $spendUntil);
+                    if (!empty($spendRes['token_expired'])) {
+                        $leadsSummaryShowAmountSpent = false;
+                        $spendByCampaignId = [];
+                        error_log('AllureOne leads summary Meta spend skipped: session expired. ' . trim((string) ($spendRes['error'] ?? '')));
+                    } elseif (!empty($spendRes['ok'])) {
+                        $spendByCampaignId = is_array($spendRes['spend'] ?? null) ? $spendRes['spend'] : [];
+                        $leadsSummaryShowAmountSpent = true;
+                    } else {
+                        $leadsSummaryShowAmountSpent = false;
+                        $spendByCampaignId = [];
+                        error_log('AllureOne leads summary Meta spend failed: ' . trim((string) ($spendRes['error'] ?? 'unknown')));
+                    }
+                } catch (Throwable $spendE) {
+                    error_log('AllureOne leads summary Meta spend failed: ' . $spendE->getMessage());
+                    $spendByCampaignId = [];
+                    $leadsSummaryShowAmountSpent = false;
+                }
+            }
+
+            foreach ($summaryAggRows as $agr) {
                 $bn = isset($agr['bn']) ? trim((string) $agr['bn']) : '';
+                $bid = (int) ($agr['branch_id'] ?? 0);
+                $spentRaw = 0.0;
+                if ($leadsSummaryShowAmountSpent) {
+                    foreach ($campaignIdsByBranch[$bid] ?? [] as $cid) {
+                        $spentRaw += (float) ($spendByCampaignId[$cid] ?? 0);
+                    }
+                }
                 $leadsBranchSummary[] = [
                     'location' => $bn !== '' ? $bn : '—',
                     'count' => (int) ($agr['cnt'] ?? 0),
@@ -594,6 +670,8 @@ try {
                     'amount_converted' => leads_format_aggregate_amount_scalar($agr['conv_amt_sum'] ?? '0'),
                     // Footers sum this; not displayed directly (avoids float drift aggregating formatted strings).
                     'amount_conv_raw' => (float) ($agr['conv_amt_sum'] ?? 0),
+                    'amount_spent' => leads_format_aggregate_amount_scalar(sprintf('%.2F', $spentRaw)),
+                    'amount_spent_raw' => $spentRaw,
                 ];
             }
         } catch (Throwable $aggE) {
@@ -786,12 +864,15 @@ require __DIR__ . '/includes/layout_start.php';
 <details id="leads-summary-section" class="card leads-branch-summary-card"<?= $leadsSummaryOpen ? ' open' : '' ?>>
     <summary class="card__head card__toggle">
         <span class="card__toggle-inner">
-            <span>Leads Summary</span>
+            <span class="leads-summary-title">
+                <span>Leads Summary</span>
+                <span id="leadsSummaryLoader" class="leads-summary-loader" hidden aria-hidden="true"></span>
+            </span>
             <span class="card__chevron" aria-hidden="true">▼</span>
         </span>
     </summary>
     <div class="card__body leads-branch-summary-card__body">
-        <form method="get" action="leads.php#leads-summary-section" class="leads-filters leads-summary-filters">
+        <form method="get" action="leads.php#leads-summary-section" class="leads-filters leads-summary-filters" id="leadsSummaryForm">
             <input type="hidden" name="summary_open" value="1">
             <input type="hidden" name="f_status" value="<?= e($fStatusSel) ?>">
             <?php if ($fBranchSel !== 'all'): ?>
@@ -847,6 +928,9 @@ require __DIR__ . '/includes/layout_start.php';
                         <th scope="col">Leads count</th>
                         <th scope="col">Converted</th>
                         <th scope="col">Amount (converted) Rs.</th>
+                        <?php if ($leadsSummaryShowAmountSpent): ?>
+                            <th scope="col">Amount spent Rs.</th>
+                        <?php endif; ?>
                     </tr>
                 </thead>
                 <tbody>
@@ -854,16 +938,21 @@ require __DIR__ . '/includes/layout_start.php';
                     $leadsSummaryTableTotal = 0;
                     $leadsSummaryConvertedTotal = 0;
                     $leadsSummaryAmountConvertedTotal = 0.0;
+                    $leadsSummaryAmountSpentTotal = 0.0;
                     foreach ($leadsBranchSummary as $bsRow):
                         $leadsSummaryTableTotal += (int) ($bsRow['count'] ?? 0);
                         $leadsSummaryConvertedTotal += (int) ($bsRow['converted'] ?? 0);
                         $leadsSummaryAmountConvertedTotal += (float) ($bsRow['amount_conv_raw'] ?? 0);
+                        $leadsSummaryAmountSpentTotal += (float) ($bsRow['amount_spent_raw'] ?? 0);
                         ?>
                         <tr>
                             <td class="leads-summary-table__location"><?= e((string) ($bsRow['location'] ?? '—')) ?></td>
                             <td class="leads-summary-table__count"><?= (int) ($bsRow['count'] ?? 0) ?></td>
                             <td class="leads-summary-table__conv"><?= (int) ($bsRow['converted'] ?? 0) ?></td>
                             <td class="leads-summary-table__amt"><?= e((string) ($bsRow['amount_converted'] ?? '0')) ?></td>
+                            <?php if ($leadsSummaryShowAmountSpent): ?>
+                                <td class="leads-summary-table__amt"><?= e((string) ($bsRow['amount_spent'] ?? '0')) ?></td>
+                            <?php endif; ?>
                         </tr>
                     <?php endforeach; ?>
                 </tbody>
@@ -873,6 +962,9 @@ require __DIR__ . '/includes/layout_start.php';
                         <td class="leads-summary-table__total-count"><?= $leadsSummaryTableTotal ?></td>
                         <td class="leads-summary-table__total-count"><?= $leadsSummaryConvertedTotal ?></td>
                         <td class="leads-summary-table__total-count"><?= e(leads_format_aggregate_amount_scalar(sprintf('%.4f', $leadsSummaryAmountConvertedTotal))) ?></td>
+                        <?php if ($leadsSummaryShowAmountSpent): ?>
+                            <td class="leads-summary-table__total-count"><?= e(leads_format_aggregate_amount_scalar(sprintf('%.2F', $leadsSummaryAmountSpentTotal))) ?></td>
+                        <?php endif; ?>
                     </tr>
                 </tfoot>
             </table>
@@ -880,6 +972,22 @@ require __DIR__ . '/includes/layout_start.php';
         <?php endif; ?>
     </div>
 </details>
+<script>
+(function () {
+    var form = document.getElementById('leadsSummaryForm');
+    var loader = document.getElementById('leadsSummaryLoader');
+    var section = document.getElementById('leads-summary-section');
+    if (!form || !loader) return;
+    form.addEventListener('submit', function () {
+        if (section) section.open = true;
+        loader.hidden = false;
+        loader.setAttribute('aria-hidden', 'false');
+        loader.setAttribute('aria-label', 'Loading');
+        var btn = form.querySelector('button[type="submit"]');
+        if (btn) btn.disabled = true;
+    });
+})();
+</script>
 <?php endif; ?>
 
 <?php if ($loadError === '' && $detailId <= 0 && $roleId === 3 && is_array($leadsConversionSummary)): ?>

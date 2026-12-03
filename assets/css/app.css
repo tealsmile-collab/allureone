@@ -381,6 +381,27 @@ form.leads-filters.leads-summary-filters {
   margin: 0;
   border-bottom: 1px solid var(--border, rgba(0, 0, 0, 0.08));
 }
+.leads-summary-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+}
+.leads-summary-loader {
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  border: 2px solid #c9d8ea;
+  border-top-color: #2f5f90;
+  border-radius: 50%;
+  animation: leadsSummarySpin 0.75s linear infinite;
+  flex: 0 0 auto;
+}
+.leads-summary-loader[hidden] {
+  display: none !important;
+}
+@keyframes leadsSummarySpin {
+  to { transform: rotate(360deg); }
+}
 .leads-branch-summary-note {
   margin: 0;
   padding: 0.65rem 1.25rem 1rem;

@@ -371,24 +371,17 @@ function meta_ads_graph_get(string $path, array $query = []): array
 
     $first = $send($settings['access_token']);
     if (($first['ok'] ?? false) || empty($first['token_expired'])) {
-        unset($first['token_expired']);
-
         return $first;
     }
 
     $cfg = meta_ads_config();
     $exchanged = meta_ads_exchange_token($settings['access_token'], $cfg);
     if (!$exchanged['ok'] || $exchanged['token'] === '' || $exchanged['token'] === $settings['access_token']) {
-        unset($first['token_expired']);
-
         return $first;
     }
     meta_ads_runtime_token($exchanged['token']);
 
-    $retry = $send($exchanged['token']);
-    unset($retry['token_expired']);
-
-    return $retry;
+    return $send($exchanged['token']);
 }
 
 function meta_ads_format_money($minor, string $currency): string
@@ -749,5 +742,121 @@ function meta_ads_load(string $period = 'last_14', bool $includeInactive = false
         'error' => $errors === [] ? '' : implode(' ', $errors),
         'accounts' => $accounts,
         'ads' => $ads,
+    ];
+}
+
+function meta_ads_normalize_ad_account_id(string $accountId): string
+{
+    $accountId = trim($accountId);
+    if ($accountId === '') {
+        return '';
+    }
+    if (strncmp($accountId, 'act_', 4) === 0) {
+        return $accountId;
+    }
+    if (ctype_digit($accountId)) {
+        return 'act_' . $accountId;
+    }
+
+    return $accountId;
+}
+
+/**
+ * Amount spent (major currency units) keyed by Meta campaign id for a date range.
+ * Uses per-campaign insights (account-level filtering can miss campaigns / return empty).
+ *
+ * @param list<string|int> $campaignIds
+ * @return array{ok:bool,token_expired:bool,error:string,spend:array<string,float>}
+ */
+function meta_ads_campaign_spend_by_ids(array $campaignIds, string $sinceYmd, string $untilYmd): array
+{
+    $ids = [];
+    foreach ($campaignIds as $rawId) {
+        $id = preg_replace('/\D+/', '', (string) $rawId) ?? '';
+        if ($id !== '') {
+            $ids[$id] = true;
+        }
+    }
+    $ids = array_keys($ids);
+    $empty = [
+        'ok' => false,
+        'token_expired' => false,
+        'error' => '',
+        'spend' => [],
+    ];
+    if ($ids === [] || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $sinceYmd) || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $untilYmd)) {
+        return $empty + ['ok' => true, 'spend' => []];
+    }
+
+    $spendById = array_fill_keys($ids, 0.0);
+    $settings = meta_ads_settings();
+    if ($settings['access_token'] === '') {
+        $tokenError = trim((string) ($settings['token_error'] ?? ''));
+        $expired = $tokenError !== '' && (
+            stripos($tokenError, 'expired') !== false
+            || stripos($tokenError, 'session has expired') !== false
+            || stripos($tokenError, 'Error validating access token') !== false
+        );
+
+        return [
+            'ok' => false,
+            'token_expired' => $expired,
+            'error' => $tokenError !== '' ? $tokenError : 'Meta Ads access token is not configured.',
+            'spend' => $spendById,
+        ];
+    }
+
+    $timeRange = '{"since":"' . $sinceYmd . '","until":"' . $untilYmd . '"}';
+    $okCount = 0;
+    $tokenExpired = false;
+    $lastError = '';
+
+    foreach ($ids as $cid) {
+        $res = meta_ads_graph_get($cid . '/insights', [
+            'fields' => 'spend',
+            'time_range' => $timeRange,
+            'limit' => '1',
+        ]);
+        if (!empty($res['token_expired'])) {
+            $tokenExpired = true;
+            $lastError = trim((string) ($res['error'] ?? 'Meta session expired.'));
+            break;
+        }
+        if (!$res['ok'] || !is_array($res['json'])) {
+            $err = trim((string) ($res['error'] ?? ''));
+            if ($err !== '') {
+                $lastError = $err;
+                if (stripos($err, 'expired') !== false || stripos($err, 'Error validating access token') !== false) {
+                    $tokenExpired = true;
+                    break;
+                }
+            }
+            continue;
+        }
+        $okCount++;
+        $rows = is_array($res['json']['data'] ?? null) ? $res['json']['data'] : [];
+        $first = is_array($rows[0] ?? null) ? $rows[0] : null;
+        if ($first === null) {
+            // No insights rows for this range => zero spend.
+            $spendById[$cid] = 0.0;
+            continue;
+        }
+        $spendById[$cid] = (float) ($first['spend'] ?? 0);
+    }
+
+    if ($tokenExpired) {
+        return [
+            'ok' => false,
+            'token_expired' => true,
+            'error' => $lastError !== '' ? $lastError : 'Meta session expired.',
+            'spend' => $spendById,
+        ];
+    }
+
+    return [
+        'ok' => $okCount > 0 || $lastError === '',
+        'token_expired' => false,
+        'error' => $okCount > 0 ? '' : $lastError,
+        'spend' => $spendById,
     ];
 }

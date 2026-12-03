@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/bootstrap.php';
+require_once __DIR__ . '/includes/meta_ads.php';
 require_meta_config_access();
 require_not_accounts_role();
 require_not_franchise_officer_role();
@@ -9,11 +10,14 @@ require_not_franchise_officer_role();
 $user = current_user();
 $pdo = db();
 $userId = (int) ($user['id'] ?? 0);
+$isSuperadmin = ((int) ($user['role_id'] ?? 0) === ROLE_SUPERADMIN);
 $message = '';
 $messageType = '';
 
 $flash = [
     'saved' => ['Meta form config saved.', 'ok'],
+    'token_saved' => ['Meta access token saved.', 'ok'],
+    'token_cleared' => ['Meta access token cleared.', 'ok'],
 ];
 $mk = isset($_GET['msg']) ? (string) $_GET['msg'] : '';
 if (isset($flash[$mk])) {
@@ -118,11 +122,41 @@ function meta_form_config_normalize_campaign_ids(string $raw): string
 }
 
 meta_form_config_ensure_table($pdo);
+meta_ads_ensure_settings_table($pdo);
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!csrf_validate($_POST['_csrf'] ?? null)) {
         $message = 'Invalid session. Please refresh and try again.';
         $messageType = 'error';
+    } elseif ((string) ($_POST['_action'] ?? '') === 'save_meta_token') {
+        if (!$isSuperadmin) {
+            $message = 'Only Superadmin can update the Meta access token.';
+            $messageType = 'error';
+        } else {
+            $token = trim((string) ($_POST['meta_access_token'] ?? ''));
+            $clearToken = isset($_POST['clear_meta_token']);
+            $tokenLen = function_exists('mb_strlen') ? mb_strlen($token) : strlen($token);
+            if ($clearToken) {
+                if (meta_ads_save_stored_access_token('', $userId, $pdo)) {
+                    header('Location: meta-leads-config.php?msg=token_cleared');
+                    exit;
+                }
+                $message = 'Could not clear Meta access token.';
+                $messageType = 'error';
+            } elseif ($token === '') {
+                $message = 'Paste a Meta Marketing API access token to save.';
+                $messageType = 'error';
+            } elseif ($tokenLen > 4000) {
+                $message = 'Access token is too long.';
+                $messageType = 'error';
+            } elseif (meta_ads_save_stored_access_token($token, $userId, $pdo)) {
+                header('Location: meta-leads-config.php?msg=token_saved');
+                exit;
+            } else {
+                $message = 'Could not save Meta access token.';
+                $messageType = 'error';
+            }
+        }
     } else {
         $branchId = isset($_POST['branch_id']) ? (int) $_POST['branch_id'] : 0;
         $rawIds = isset($_POST['meta_form_ids']) ? (string) $_POST['meta_form_ids'] : '';
@@ -317,6 +351,16 @@ try {
     error_log('Meta form config load failed: ' . $e->getMessage());
 }
 
+$storedMetaToken = meta_ads_stored_access_token($pdo);
+$storedMetaTokenLen = function_exists('mb_strlen') ? mb_strlen($storedMetaToken) : strlen($storedMetaToken);
+$storedMetaTokenHint = '';
+if ($storedMetaToken !== '') {
+    $tail = function_exists('mb_substr')
+        ? mb_substr($storedMetaToken, max(0, $storedMetaTokenLen - 8))
+        : substr($storedMetaToken, max(0, $storedMetaTokenLen - 8));
+    $storedMetaTokenHint = 'Saved · length ' . $storedMetaTokenLen . ' · ends with …' . $tail;
+}
+
 $pageTitle = 'Meta Config';
 $activeNav = 'meta_config';
 require __DIR__ . '/includes/layout_start.php';
@@ -326,8 +370,25 @@ require __DIR__ . '/includes/layout_start.php';
     <div class="alert alert--<?= $messageType === 'ok' ? 'ok' : 'error' ?>" style="margin-bottom:1rem"><?= e($message) ?></div>
 <?php endif; ?>
 
-<div class="card">
-    <div class="card__head">Meta Ad lead form IDs by branch</div>
+<?php
+$metaTokenSectionOpen = $isSuperadmin && (
+    $mk === 'token_saved'
+    || $mk === 'token_cleared'
+    || (
+        ($_SERVER['REQUEST_METHOD'] === 'POST')
+        && (string) ($_POST['_action'] ?? '') === 'save_meta_token'
+        && $messageType === 'error'
+    )
+);
+?>
+
+<details class="card" open>
+    <summary class="card__head card__toggle">
+        <span class="card__toggle-inner">
+            <span>Meta Ads</span>
+            <span class="card__chevron" aria-hidden="true">▼</span>
+        </span>
+    </summary>
     <div class="card__body" style="padding:1rem">
         <p class="main__meta" style="margin:0 0 1rem">
             Add campaign name, comma-separated campaign IDs, and one or more Meta form IDs per branch. One form ID can belong to only one branch; a branch can have many form IDs.
@@ -406,7 +467,47 @@ require __DIR__ . '/includes/layout_start.php';
             </div>
         <?php endif; ?>
     </div>
-</div>
+</details>
+
+<?php if ($isSuperadmin): ?>
+<details class="card" style="margin-top:1rem"<?= $metaTokenSectionOpen ? ' open' : '' ?>>
+    <summary class="card__head card__toggle">
+        <span class="card__toggle-inner">
+            <span>Meta access token</span>
+            <span class="card__chevron" aria-hidden="true">▼</span>
+        </span>
+    </summary>
+    <div class="card__body" style="padding:1rem">
+        <p class="main__meta" style="margin:0 0 1rem">
+            Marketing API user token with <code>ads_read</code>. Used for Meta Ads and Leads Summary amount spent.
+            <?= $storedMetaTokenHint !== '' ? ' Current: <strong>' . e($storedMetaTokenHint) . '</strong>.' : ' No token saved yet (config.php fallback is used if present).' ?>
+        </p>
+        <form class="form" method="post" action="meta-leads-config.php" style="max-width:40rem" autocomplete="off">
+            <input type="hidden" name="_csrf" value="<?= e(csrf_token()) ?>">
+            <input type="hidden" name="_action" value="save_meta_token">
+            <div class="form__row">
+                <label for="meta_access_token">Access token</label>
+                <textarea id="meta_access_token" name="meta_access_token" rows="4" maxlength="4000"
+                          placeholder="Paste a new Meta access token to save/update"
+                          style="width:100%;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:0.85rem"><?= (
+                              ($_SERVER['REQUEST_METHOD'] === 'POST' && (string) ($_POST['_action'] ?? '') === 'save_meta_token' && $messageType === 'error')
+                                  ? e((string) ($_POST['meta_access_token'] ?? ''))
+                                  : ''
+                          ) ?></textarea>
+            </div>
+            <div class="form__row form__row--check">
+                <label class="check-label">
+                    <input type="checkbox" name="clear_meta_token" value="1">
+                    Clear saved token
+                </label>
+            </div>
+            <div class="form__actions">
+                <button type="submit" class="btn btn--primary">Save token</button>
+            </div>
+        </form>
+    </div>
+</details>
+<?php endif; ?>
 
 <style>
 .meta-config-table th,

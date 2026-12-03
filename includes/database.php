@@ -72,6 +72,15 @@ function allureone_ensure_user_permission_columns(PDO $pdo): void
               KEY idx_branch_visits_month (VisitDate, UserId, BranchId)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
         );
+        $pdo->exec(
+            'CREATE TABLE IF NOT EXISTS allureone_app_settings (
+              setting_key VARCHAR(64) NOT NULL,
+              setting_value MEDIUMTEXT NULL,
+              UpdatedBy INT NULL,
+              UpdatedDate DATETIME NULL,
+              PRIMARY KEY (setting_key)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+        );
     } catch (Throwable $e) {
         error_log('AllureOne: could not ensure user permission columns: ' . $e->getMessage());
     }

@@ -1,6 +1,85 @@
 <?php
 declare(strict_types=1);
 
+function meta_ads_ensure_settings_table(?PDO $pdo = null): void
+{
+    static $done = false;
+    if ($done) {
+        return;
+    }
+    $done = true;
+    try {
+        $db = $pdo ?? db();
+        $db->exec(
+            'CREATE TABLE IF NOT EXISTS allureone_app_settings (
+              setting_key VARCHAR(64) NOT NULL,
+              setting_value MEDIUMTEXT NULL,
+              UpdatedBy INT NULL,
+              UpdatedDate DATETIME NULL,
+              PRIMARY KEY (setting_key)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+        );
+    } catch (Throwable $e) {
+        error_log('AllureOne: could not ensure app settings table: ' . $e->getMessage());
+    }
+}
+
+/**
+ * Stored Meta Marketing API token (Meta Config → Superadmin). Empty if not set.
+ */
+function meta_ads_stored_access_token(?PDO $pdo = null): string
+{
+    try {
+        meta_ads_ensure_settings_table($pdo);
+        $db = $pdo ?? db();
+        $st = $db->prepare(
+            'SELECT setting_value FROM allureone_app_settings WHERE setting_key = :k LIMIT 1'
+        );
+        $st->execute(['k' => 'meta_ads_access_token']);
+        $val = $st->fetchColumn();
+
+        return is_string($val) ? trim($val) : '';
+    } catch (Throwable $e) {
+        error_log('AllureOne: could not load Meta access token: ' . $e->getMessage());
+
+        return '';
+    }
+}
+
+/**
+ * Persist Meta Marketing API token for Meta Ads / leads spend.
+ */
+function meta_ads_save_stored_access_token(string $token, int $updatedBy = 0, ?PDO $pdo = null): bool
+{
+    $token = trim($token);
+    try {
+        meta_ads_ensure_settings_table($pdo);
+        $db = $pdo ?? db();
+        $st = $db->prepare(
+            'INSERT INTO allureone_app_settings (setting_key, setting_value, UpdatedBy, UpdatedDate)
+             VALUES (:k, :v, :u, :d)
+             ON DUPLICATE KEY UPDATE
+               setting_value = VALUES(setting_value),
+               UpdatedBy = VALUES(UpdatedBy),
+               UpdatedDate = VALUES(UpdatedDate)'
+        );
+        $st->execute([
+            'k' => 'meta_ads_access_token',
+            'v' => $token !== '' ? $token : null,
+            'u' => $updatedBy > 0 ? $updatedBy : null,
+            'd' => date('Y-m-d H:i:s'),
+        ]);
+        meta_ads_clear_session_token();
+        meta_ads_runtime_token('');
+
+        return true;
+    } catch (Throwable $e) {
+        error_log('AllureOne: could not save Meta access token: ' . $e->getMessage());
+
+        return false;
+    }
+}
+
 /**
  * @return array{graph_version:string,app_id:string,app_secret:string,access_token:string,ad_account_id:string}
  */
@@ -17,11 +96,15 @@ function meta_ads_config(): array
         $accountId = 'act_' . $accountId;
     }
 
+    $storedToken = meta_ads_stored_access_token();
+    $configToken = trim((string) ($cfg['access_token'] ?? ''));
+
     return [
         'graph_version' => $version,
         'app_id' => trim((string) ($cfg['app_id'] ?? '')),
         'app_secret' => trim((string) ($cfg['app_secret'] ?? '')),
-        'access_token' => trim((string) ($cfg['access_token'] ?? '')),
+        // Prefer Superadmin-saved token from Meta Config; fall back to config.php.
+        'access_token' => $storedToken !== '' ? $storedToken : $configToken,
         'ad_account_id' => $accountId,
     ];
 }
@@ -588,7 +671,7 @@ function meta_ads_load(string $period = 'last_14', bool $includeInactive = false
 
         return [
             'ok' => false,
-            'error' => $tokenError !== '' ? $tokenError : 'Set meta_ads.access_token in config.php to a Marketing API token with ads_read.',
+            'error' => $tokenError !== '' ? $tokenError : 'Set a Meta Marketing API access token in Meta Config (Superadmin) or config.php.',
             'accounts' => [],
             'ads' => [],
         ];

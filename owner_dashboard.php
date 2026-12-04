@@ -159,15 +159,17 @@ $selectedLabel = (new DateTime($monthStart, $tzNow))->format('d-m-Y') . ' - ' . 
                     <div class="owner-lead-source">
                         <span class="owner-lead-source__badge owner-lead-source__badge--meta" aria-hidden="true">M</span>
                         <div>
-                            <strong>Meta Ad</strong>
+                            <strong>Meta Ad <span class="owner-lead-source__hint">(Insta-Fb)</span></strong>
                             <p id="leads-meta-count">—</p>
+                            <p class="owner-lead-source__converted">Converted: <span id="leads-meta-converted">—</span></p>
                         </div>
                     </div>
                     <div class="owner-lead-source">
                         <span class="owner-lead-source__badge owner-lead-source__badge--google" aria-hidden="true">G</span>
                         <div>
-                            <strong>Google</strong>
+                            <strong>Google <span class="owner-lead-source__hint">(Organic)</span></strong>
                             <p id="leads-google-count">—</p>
+                            <p class="owner-lead-source__converted">Converted: <span id="leads-google-converted">—</span></p>
                         </div>
                     </div>
                 </div>
@@ -562,6 +564,16 @@ $selectedLabel = (new DateTime($monthStart, $tzNow))->format('d-m-Y') . ' - ' . 
   margin: 0.15rem 0 0;
   font-size: 1.15rem;
   font-weight: 700;
+}
+.owner-lead-source__hint {
+  font-weight: 500;
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+.owner-lead-source__converted {
+  font-size: 0.86rem !important;
+  font-weight: 500 !important;
+  color: var(--muted);
 }
 .owner-lead-source__badge {
   width: 36px;
@@ -1021,7 +1033,9 @@ $selectedLabel = (new DateTime($monthStart, $tzNow))->format('d-m-Y') . ' - ' . 
     setDelta(delta, payload.growth_pct);
     delta.className = delta.className.replace('owner-metric__delta', 'owner-leads-total__delta');
     document.getElementById('leads-meta-count').textContent = intFmt(payload.meta_ad || 0);
+    document.getElementById('leads-meta-converted').textContent = intFmt(payload.meta_ad_converted || 0);
     document.getElementById('leads-google-count').textContent = intFmt(payload.google || 0);
+    document.getElementById('leads-google-converted').textContent = intFmt(payload.google_converted || 0);
   }
 
   function loadSection(action, handler) {

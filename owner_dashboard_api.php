@@ -591,20 +591,60 @@ function owner_dash_service_performance(array $branches, string $start, string $
 }
 
 /**
- * Leads: Meta Ad = Insta-Fb sourceName count (same as leads.php); everything else → Google.
+ * Converted status id from allureone_leads_status (status_key = converted), same as leads.php.
+ */
+function owner_dash_leads_converted_status_id(): int
+{
+    static $cached = null;
+    if ($cached !== null) {
+        return $cached;
+    }
+    $cached = 0;
+    try {
+        $st = db()->query(
+            "SELECT id
+             FROM allureone_leads_status
+             WHERE is_active = 1
+               AND status_key = 'converted'
+               AND applies_to IN ('all', 'meta')
+             ORDER BY id ASC
+             LIMIT 1"
+        );
+        $cached = (int) ($st->fetchColumn() ?: 0);
+    } catch (Throwable $e) {
+        error_log('Owner dashboard converted status id: ' . $e->getMessage());
+        $cached = 0;
+    }
+
+    return $cached;
+}
+
+/**
+ * Leads channels (same rules as leads.php):
+ * - Meta Ad = sourceName insta-fb
+ * - Google = Organic (sourceName or campaign = organic)
+ * Also returns converted counts per channel.
  * Optional branch_id matches leads.php branch filter.
  *
- * @return array{total:int,meta_ad:int,google:int}
+ * @return array{total:int,meta_ad:int,meta_ad_converted:int,google:int,google_converted:int}
  */
 function owner_dash_leads_counts(string $start, string $end, int $branchId = 0): array
 {
-    $empty = ['total' => 0, 'meta_ad' => 0, 'google' => 0];
+    $empty = [
+        'total' => 0,
+        'meta_ad' => 0,
+        'meta_ad_converted' => 0,
+        'google' => 0,
+        'google_converted' => 0,
+    ];
     $map = leads_meta_leads_column_map();
     if ($map === null) {
         return $empty;
     }
     $qCreated = leads_ml_qualify_ml($map, ['Created_Datetime', 'created_datetime', 'DateTime']);
     $qSource = leads_ml_qualify_ml($map, ['sourceName', 'SourceName']);
+    $qCampaign = leads_ml_qualify_ml($map, ['Campaiign', 'Campaign', 'campaign']);
+    $qStatus = leads_ml_qualify_ml($map, ['status', 'Status']);
     $qBranch = leads_ml_qualify_ml($map, ['branch_id', 'BranchId']);
     if ($qCreated === null) {
         return $empty;
@@ -623,11 +663,24 @@ function owner_dash_leads_counts(string $start, string $end, int $branchId = 0):
         return $empty;
     }
 
-    // Same rule as leads.php Insta-Fb filter: sourceName = 'insta-fb'
-    $metaExpr = '0';
+    $metaCond = '0';
     if ($qSource !== null) {
-        $metaExpr = 'CASE WHEN LOWER(TRIM(IFNULL(' . $qSource . ', \'\'))) = \'insta-fb\' THEN 1 ELSE 0 END';
+        $metaCond = 'LOWER(TRIM(IFNULL(' . $qSource . ', \'\'))) = \'insta-fb\'';
     }
+
+    $organicParts = [];
+    if ($qSource !== null) {
+        $organicParts[] = 'LOWER(TRIM(IFNULL(' . $qSource . ', \'\'))) = \'organic\'';
+    }
+    if ($qCampaign !== null) {
+        $organicParts[] = 'LOWER(TRIM(IFNULL(' . $qCampaign . ', \'\'))) = \'organic\'';
+    }
+    $googleCond = $organicParts !== [] ? ('(' . implode(' OR ', $organicParts) . ')') : '0';
+
+    $convertedId = owner_dash_leads_converted_status_id();
+    $convertedCond = ($qStatus !== null && $convertedId > 0)
+        ? ($qStatus . ' = ' . (int) $convertedId)
+        : '0';
 
     $where = $qCreated . ' >= :a AND ' . $qCreated . ' <= :b';
     $bind = ['a' => $startUtc, 'b' => $endUtc];
@@ -637,23 +690,33 @@ function owner_dash_leads_counts(string $start, string $end, int $branchId = 0):
     }
 
     try {
-        $sql = 'SELECT COUNT(*) AS total,
-                       SUM(' . $metaExpr . ') AS meta_ad
+        $sql = 'SELECT
+                    SUM(CASE WHEN ' . $metaCond . ' THEN 1 ELSE 0 END) AS meta_ad,
+                    SUM(CASE WHEN ' . $metaCond . ' AND ' . $convertedCond . ' THEN 1 ELSE 0 END) AS meta_ad_converted,
+                    SUM(CASE WHEN ' . $googleCond . ' THEN 1 ELSE 0 END) AS google_cnt,
+                    SUM(CASE WHEN ' . $googleCond . ' AND ' . $convertedCond . ' THEN 1 ELSE 0 END) AS google_converted
                 FROM ' . META_LEADS_TABLE_SQL . ' ml
                 WHERE ' . $where;
         $st = db()->prepare($sql);
         $st->execute($bind);
         $row = $st->fetch(PDO::FETCH_ASSOC) ?: [];
-        $total = (int) ($row['total'] ?? 0);
         $meta = (int) ($row['meta_ad'] ?? 0);
-        if ($meta > $total) {
-            $meta = $total;
+        $metaConv = (int) ($row['meta_ad_converted'] ?? 0);
+        $google = (int) ($row['google_cnt'] ?? 0);
+        $googleConv = (int) ($row['google_converted'] ?? 0);
+        if ($metaConv > $meta) {
+            $metaConv = $meta;
+        }
+        if ($googleConv > $google) {
+            $googleConv = $google;
         }
 
         return [
-            'total' => $total,
+            'total' => $meta + $google,
             'meta_ad' => $meta,
-            'google' => max(0, $total - $meta),
+            'meta_ad_converted' => $metaConv,
+            'google' => $google,
+            'google_converted' => $googleConv,
         ];
     } catch (Throwable $e) {
         error_log('Owner dashboard leads counts: ' . $e->getMessage());
@@ -761,7 +824,9 @@ try {
             'end' => $end,
             'total' => $cur['total'],
             'meta_ad' => $cur['meta_ad'],
+            'meta_ad_converted' => $cur['meta_ad_converted'],
             'google' => $cur['google'],
+            'google_converted' => $cur['google_converted'],
             'previous_total' => $prevCounts['total'],
             'growth_pct' => owner_dash_pct_change((float) $cur['total'], (float) $prevCounts['total']),
         ], JSON_UNESCAPED_UNICODE);

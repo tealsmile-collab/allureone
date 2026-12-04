@@ -46,6 +46,7 @@ function branch_visits_ensure_schema(PDO $pdo): void
               CreatedBy INT NULL,
               CreatedDate DATETIME NOT NULL,
               PRIMARY KEY (id),
+              UNIQUE KEY uq_branch_visits_user_date (UserId, VisitDate),
               KEY idx_branch_visits_branch (BranchId),
               KEY idx_branch_visits_user (UserId),
               KEY idx_branch_visits_date (VisitDate),
@@ -54,6 +55,24 @@ function branch_visits_ensure_schema(PDO $pdo): void
               CONSTRAINT fk_branch_visits_user FOREIGN KEY (UserId) REFERENCES allureone_users (id)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
         );
+    } else {
+        // One visit per user per calendar day.
+        try {
+            $idx = $pdo->query(
+                "SELECT COUNT(*) FROM information_schema.STATISTICS
+                 WHERE TABLE_SCHEMA = DATABASE()
+                   AND TABLE_NAME = 'allureone_branch_visits'
+                   AND INDEX_NAME = 'uq_branch_visits_user_date'"
+            )->fetchColumn();
+            if ((int) $idx === 0) {
+                $pdo->exec(
+                    'ALTER TABLE allureone_branch_visits
+                     ADD UNIQUE KEY uq_branch_visits_user_date (UserId, VisitDate)'
+                );
+            }
+        } catch (Throwable $e) {
+            error_log('Branch visits unique user/date index: ' . $e->getMessage());
+        }
     }
     $done = true;
 }
@@ -121,6 +140,7 @@ if ($tab === 'summary' && ($drillPersonId < 1 || $drillBranchId < 1)) {
 
 $flash = [
     'saved' => ['Visit logged.', 'ok'],
+    'duplicate_day' => ['A visit is already logged for this date. Only one visit per day is allowed.', 'error'],
 ];
 $mk = isset($_GET['msg']) ? (string) $_GET['msg'] : '';
 if (isset($flash[$mk])) {
@@ -160,6 +180,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $messageType = 'error';
             } else {
                 try {
+                    $dup = $pdo->prepare(
+                        'SELECT id FROM allureone_branch_visits
+                         WHERE UserId = :u AND VisitDate = :vd
+                         LIMIT 1'
+                    );
+                    $dup->execute(['u' => $userId, 'vd' => $visitDateRaw]);
+                    if ($dup->fetch() !== false) {
+                        header('Location: ' . branch_visits_url(['tab' => 'log', 'msg' => 'duplicate_day']));
+                        exit;
+                    }
+
                     $ins = $pdo->prepare(
                         'INSERT INTO allureone_branch_visits
                          (BranchId, UserId, Remarks, VisitDate, CreatedBy, CreatedDate)
@@ -176,6 +207,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     header('Location: ' . branch_visits_url(['tab' => 'log', 'msg' => 'saved']));
                     exit;
                 } catch (PDOException $e) {
+                    $sqlState = (string) ($e->errorInfo[0] ?? '');
+                    $driverCode = (int) ($e->errorInfo[1] ?? 0);
+                    // Duplicate key (unique UserId + VisitDate).
+                    if ($sqlState === '23000' || $driverCode === 1062) {
+                        header('Location: ' . branch_visits_url(['tab' => 'log', 'msg' => 'duplicate_day']));
+                        exit;
+                    }
                     error_log('Branch visit save failed: ' . $e->getMessage());
                     $message = 'Could not save visit.';
                     $messageType = 'error';

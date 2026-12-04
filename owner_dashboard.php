@@ -215,15 +215,23 @@ $selectedLabel = (new DateTime($monthStart, $tzNow))->format('d-m-Y') . ' - ' . 
                 </div>
             </div>
         </article>
-        <article class="card owner-section is-loading owner-dash__collapsible" data-section="unique_customers">
-            <div class="card__head"><span>Unique customers (Dingg visits)</span></div>
+        <article class="card owner-section is-loading owner-dash__collapsible" data-section="other_data" id="owner-other-data-card">
+            <div class="card__head"><span>Other Data</span></div>
             <div class="owner-section__loader" aria-hidden="false">
-                <div class="owner-dash__spinner" role="status" aria-label="Loading customers"></div>
-                <p>Loading customers…</p>
+                <div class="owner-dash__spinner" role="status" aria-label="Loading other data"></div>
+                <p>Loading other data…</p>
             </div>
             <div class="card__body owner-section__body" hidden>
-                <p class="owner-insight-line">Unique customers in range: <strong id="insight-unique">—</strong></p>
-                <p class="owner-insight-line">Total visits logged: <strong id="insight-visits">—</strong></p>
+                <div class="owner-other-sub">
+                    <h3 class="owner-other-sub__title">Customer visits</h3>
+                    <p class="owner-insight-line">Unique customers in range: <strong id="insight-unique">—</strong></p>
+                    <p class="owner-insight-line">Total visits logged: <strong id="insight-visits">—</strong></p>
+                </div>
+                <div class="owner-other-sub">
+                    <h3 class="owner-other-sub__title">Gift Card Sale</h3>
+                    <p class="owner-insight-line">Total sale: <strong id="insight-gift-total">—</strong></p>
+                    <p class="main__meta" id="owner-gift-cards-error" hidden></p>
+                </div>
                 <p class="main__meta" id="owner-partial-errors" style="margin-top:0.75rem"></p>
             </div>
         </article>
@@ -252,8 +260,8 @@ $selectedLabel = (new DateTime($monthStart, $tzNow))->format('d-m-Y') . ' - ' . 
                         <tfoot>
                             <tr class="leads-summary-table__total-row">
                                 <th class="leads-summary-table__total-label" scope="row">Totals</th>
-                                <td id="owner-therapists-tot-count">0</td>
-                                <td id="owner-therapists-tot-amount">0</td>
+                                <td class="leads-summary-table__total-count" id="owner-therapists-tot-count">0</td>
+                                <td class="leads-summary-table__total-count" id="owner-therapists-tot-amount">0</td>
                             </tr>
                         </tfoot>
                     </table>
@@ -514,6 +522,25 @@ $selectedLabel = (new DateTime($monthStart, $tzNow))->format('d-m-Y') . ' - ' . 
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 0.85rem;
 }
+.owner-other-sub {
+  padding: 0.65rem 0;
+  border-bottom: 1px solid var(--border);
+}
+.owner-other-sub:last-of-type {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+.owner-other-sub:first-of-type {
+  padding-top: 0;
+}
+.owner-other-sub__title {
+  margin: 0 0 0.45rem;
+  font-size: 0.82rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
 .owner-metric {
   background: var(--surface);
   border: 1px solid var(--border);
@@ -632,8 +659,20 @@ $selectedLabel = (new DateTime($monthStart, $tzNow))->format('d-m-Y') . ' - ' . 
 .owner-dash__therapists[hidden] {
   display: none !important;
 }
-#owner-therapists-table td.leads-summary-table__amt,
-#owner-therapists-tot-amount {
+#owner-therapists-table {
+  table-layout: fixed;
+  width: 100%;
+}
+#owner-therapists-table th:nth-child(1),
+#owner-therapists-table td:nth-child(1) {
+  width: 40%;
+  text-align: left;
+}
+#owner-therapists-table th:nth-child(2),
+#owner-therapists-table td:nth-child(2),
+#owner-therapists-table th:nth-child(3),
+#owner-therapists-table td:nth-child(3) {
+  width: 30%;
   text-align: right;
   white-space: nowrap;
 }
@@ -1133,6 +1172,18 @@ $selectedLabel = (new DateTime($monthStart, $tzNow))->format('d-m-Y') . ' - ' . 
     });
   }
 
+  function renderGiftCards(payload) {
+    var total = Number((payload && payload.grand_total) || 0);
+    var err = payload && payload.error ? String(payload.error) : '';
+    var totalEl = document.getElementById('insight-gift-total');
+    var errorEl = document.getElementById('owner-gift-cards-error');
+    if (totalEl) totalEl.textContent = money(total);
+    if (errorEl) {
+      errorEl.hidden = !err;
+      errorEl.textContent = err;
+    }
+  }
+
   function renderServices(payload) {
     var cats = (payload && payload.categories) || [];
     document.getElementById('metric-services').textContent = money(payload.total || 0);
@@ -1210,14 +1261,13 @@ $selectedLabel = (new DateTime($monthStart, $tzNow))->format('d-m-Y') . ' - ' . 
     rows.forEach(function (row) {
       var tr = document.createElement('tr');
       [
-        row.stylist || '—',
-        intFmt(row.service_count || 0),
-        money(row.amount || 0)
-      ].forEach(function (val, idx) {
+        { val: row.stylist || '—', cls: 'leads-summary-table__location' },
+        { val: intFmt(row.service_count || 0), cls: 'leads-summary-table__count' },
+        { val: money(row.amount || 0), cls: 'leads-summary-table__amt' }
+      ].forEach(function (cell) {
         var td = document.createElement('td');
-        td.textContent = val;
-        if (idx === 0) td.className = 'leads-summary-table__location';
-        if (idx === 2) td.className = 'leads-summary-table__amt';
+        td.textContent = cell.val;
+        td.className = cell.cls;
         tr.appendChild(td);
       });
       if (therapistsBody) therapistsBody.appendChild(tr);
@@ -1225,8 +1275,14 @@ $selectedLabel = (new DateTime($monthStart, $tzNow))->format('d-m-Y') . ' - ' . 
 
     var totCount = document.getElementById('owner-therapists-tot-count');
     var totAmount = document.getElementById('owner-therapists-tot-amount');
-    if (totCount) totCount.textContent = intFmt(totals.service_count || 0);
-    if (totAmount) totAmount.textContent = money(totals.amount || 0);
+    if (totCount) {
+      totCount.className = 'leads-summary-table__total-count';
+      totCount.textContent = intFmt(totals.service_count || 0);
+    }
+    if (totAmount) {
+      totAmount.className = 'leads-summary-table__total-count';
+      totAmount.textContent = money(totals.amount || 0);
+    }
 
     var hasRows = rows.length > 0;
     if (therapistsEmpty) {
@@ -1422,13 +1478,53 @@ $selectedLabel = (new DateTime($monthStart, $tzNow))->format('d-m-Y') . ' - ' . 
       // Keep drilldown open but refresh summary for the new filters.
       openMetaSummary();
     }
-    ['revenue', 'unique_customers', 'leads', 'services'].forEach(function (section) {
+    ['revenue', 'unique_customers', 'leads', 'services', 'other_data'].forEach(function (section) {
       setSectionLoading(section, true);
     });
     loadSection('leads', renderLeads);
     loadSection('revenue', renderRevenue);
-    loadSection('unique_customers', renderCustomers);
     loadSection('services', renderServices);
+
+    // Other Data card: customers + gift card sale share one loader.
+    // Unique Customers metric uses the same customers fetch.
+    beginLoad('other_data');
+    beginLoad('unique_customers');
+    var otherLeft = 2;
+    function finishOther() {
+      otherLeft -= 1;
+      if (otherLeft <= 0) endLoad('other_data');
+    }
+    fetch(apiUrl('unique_customers'), { credentials: 'same-origin' })
+      .then(function (r) { return r.json(); })
+      .then(function (json) {
+        if (!json || !json.ok) {
+          throw new Error((json && json.error) || 'Request failed');
+        }
+        collectErrors(json);
+        renderCustomers(json);
+      })
+      .catch(function (err) {
+        errorNotes.push('unique_customers: ' + (err && err.message ? err.message : 'failed'));
+      })
+      .finally(function () {
+        endLoad('unique_customers');
+        finishOther();
+      });
+    fetch(apiUrl('gift_cards'), { credentials: 'same-origin' })
+      .then(function (r) { return r.json(); })
+      .then(function (json) {
+        if (!json || !json.ok) {
+          throw new Error((json && json.error) || 'Request failed');
+        }
+        collectErrors(json);
+        renderGiftCards(json);
+      })
+      .catch(function (err) {
+        errorNotes.push('gift_cards: ' + (err && err.message ? err.message : 'failed'));
+        var giftTotal = document.getElementById('insight-gift-total');
+        if (giftTotal) giftTotal.textContent = '—';
+      })
+      .finally(finishOther);
 
     var bid = Number(branchEl.value || 0);
     if (bid > 0) {

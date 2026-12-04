@@ -4,6 +4,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/bootstrap.php';
 require_once __DIR__ . '/includes/leads_helpers.php';
 require_once __DIR__ . '/includes/meta_ads.php';
+require_once __DIR__ . '/includes/gift_helpers.php';
 
 require_login();
 require_owner_dashboard_access();
@@ -55,7 +56,7 @@ function owner_dash_branch_label(array $branch): string
 }
 
 /**
- * @return list<array{branch_id:int,branch_name:string,is_dingg:bool,enable_sale_record:bool}>
+ * @return list<array{branch_id:int,branch_name:string,locality:string,is_dingg:bool,enable_sale_record:bool}>
  */
 function owner_dash_list_branches(?int $onlyBranchId = null): array
 {
@@ -79,12 +80,92 @@ function owner_dash_list_branches(?int $onlyBranchId = null): array
         $out[] = [
             'branch_id' => (int) ($row['id'] ?? 0),
             'branch_name' => owner_dash_branch_label($row),
+            'locality' => trim((string) ($row['locality'] ?? '')),
             'is_dingg' => (int) ($row['isDingg'] ?? 0) === 1,
             'enable_sale_record' => (int) ($row['enableSaleRecord'] ?? 0) === 1,
         ];
     }
 
     return $out;
+}
+
+/**
+ * Gift card sales for the calendar month of the selected range
+ * (same logic as gift_codes.php Monthly Gift Card Summary).
+ *
+ * @param list<array{branch_id:int,branch_name:string,locality:string,is_dingg:bool,enable_sale_record:bool}> $branches
+ *
+ * @return array{
+ *   month_label:string,
+ *   year:int,
+ *   month:int,
+ *   grand_total:float,
+ *   sale_count:int,
+ *   rows:list<array{location:string,total:float,count:int}>,
+ *   error:?string
+ * }
+ */
+function owner_dash_gift_card_sales(array $branches, string $start, string $end, int $branchId = 0): array
+{
+    $monthAnchor = $end !== '' ? $end : $start;
+    $year = (int) substr($monthAnchor, 0, 4);
+    $month = (int) substr($monthAnchor, 5, 2);
+    if ($year < 2000 || $month < 1 || $month > 12) {
+        $year = (int) substr($start, 0, 4);
+        $month = (int) substr($start, 5, 2);
+    }
+
+    $locationFilter = null;
+    if ($branchId > 0) {
+        $loc = '';
+        foreach ($branches as $b) {
+            if ((int) ($b['branch_id'] ?? 0) === $branchId) {
+                $loc = trim((string) ($b['locality'] ?? ''));
+                if ($loc === '') {
+                    $loc = trim((string) ($b['branch_name'] ?? ''));
+                }
+                break;
+            }
+        }
+        if ($loc === '') {
+            return [
+                'month_label' => '',
+                'year' => $year,
+                'month' => $month,
+                'grand_total' => 0.0,
+                'sale_count' => 0,
+                'rows' => [],
+                'error' => 'Branch locality not found for gift card filter',
+            ];
+        }
+        $locationFilter = $loc;
+    }
+
+    try {
+        $summary = gift_fetch_monthly_location_summary($year, $month, $locationFilter);
+    } catch (Throwable $e) {
+        error_log('Owner dashboard gift card sales: ' . $e->getMessage());
+
+        return [
+            'month_label' => '',
+            'year' => $year,
+            'month' => $month,
+            'grand_total' => 0.0,
+            'sale_count' => 0,
+            'rows' => [],
+            'error' => 'Could not load gift card sales',
+        ];
+    }
+
+    return [
+        'month_label' => (string) ($summary['month_label'] ?? ''),
+        'year' => $year,
+        'month' => $month,
+        'grand_total' => (float) ($summary['grand_total'] ?? 0),
+        'sale_count' => (int) ($summary['sale_count'] ?? 0),
+        'rows' => is_array($summary['rows'] ?? null) ? $summary['rows'] : [],
+        'error' => null,
+    ];
 }
 
 function owner_dash_branch_session_key(int $branchId): string
@@ -608,11 +689,39 @@ function owner_dash_therapist_row_map(array $row): array
 }
 
 /**
- * Therapist performance for one branch.
+ * Activity count for Therapist Performance from Dingg staff_performance_summary.
+ * Prefers "service count" when present; Dingg often only returns "total bills".
  *
- * Prefers Dingg staff_service_summary (stylist + service count + net service amount).
- * Falls back to staff_performance_summary for names/amount, overlaying service count
- * from staff_service_summary when available. Rows with service count = 0 are omitted.
+ * @param array<string,mixed> $map
+ */
+function owner_dash_therapist_service_count(array $map): int
+{
+    foreach (['service count', 'service_count'] as $key) {
+        if (array_key_exists($key, $map)) {
+            return (int) owner_dash_parse_amount($map[$key]);
+        }
+    }
+    foreach ($map as $key => $val) {
+        $k = strtolower(trim((string) $key));
+        if (preg_match('/^service[\s_-]*count$/', $k) === 1) {
+            return (int) owner_dash_parse_amount($val);
+        }
+    }
+    // staff_performance_summary typically exposes bill count, not "service count".
+    foreach (['total bills', 'total_bills'] as $key) {
+        if (array_key_exists($key, $map)) {
+            return (int) owner_dash_parse_amount($map[$key]);
+        }
+    }
+
+    return 0;
+}
+
+/**
+ * Therapist performance for one branch via Dingg staff_performance_summary.
+ *
+ * Columns: staff, service count (or total bills when service count is absent),
+ * total bill value as Amount. Rows with count = 0 are omitted.
  *
  * @param list<array{branch_id:int,branch_name:string,is_dingg:bool,enable_sale_record:bool}> $branches
  *
@@ -638,105 +747,43 @@ function owner_dash_therapist_performance(array $branches, string $start, string
     }
 
     $bid = (int) $branch['branch_id'];
-    $svcRes = owner_dash_fetch_sales_report_for_branch($bid, 'staff_service_summary', $start, $end, 'month');
     $perfRes = owner_dash_fetch_sales_report_for_branch($bid, 'staff_performance_summary', $start, $end, 'month');
-
-    if (!$svcRes['ok'] && !$perfRes['ok']) {
-        $err = trim((string) ($svcRes['error'] ?? $perfRes['error'] ?? 'Could not load therapist performance'));
-
-        return $empty + ['error' => $err !== '' ? $err : 'Could not load therapist performance'];
+    if (!$perfRes['ok']) {
+        return $empty + ['error' => trim((string) ($perfRes['error'] ?? 'Could not load therapist performance'))];
     }
 
-    /** @var array<string,array{stylist:string,service_count:int,amount:float}> $byName */
-    $byName = [];
-    /** @var array<string,float> $perfAmountByName */
-    $perfAmountByName = [];
-
-    if (!empty($perfRes['ok'])) {
-        foreach ($perfRes['rows'] as $row) {
-            if (!is_array($row)) {
-                continue;
-            }
-            $map = owner_dash_therapist_row_map($row);
-            $stylist = trim((string) ($map['staff'] ?? $map['stylist'] ?? $map['therapist'] ?? $map['name'] ?? ''));
-            if ($stylist === '') {
-                continue;
-            }
-            $perfAmountByName[strtolower($stylist)] = owner_dash_parse_amount(
-                $map['total bill value'] ?? $map['total_bill_value'] ?? $map['amount'] ?? 0
-            );
+    $rows = [];
+    $totCount = 0;
+    $totAmount = 0.0;
+    foreach ($perfRes['rows'] as $row) {
+        if (!is_array($row)) {
+            continue;
         }
-    }
-
-    // Prefer staff_service_summary → service count (+ net service amount).
-    if (!empty($svcRes['ok'])) {
-        foreach ($svcRes['rows'] as $row) {
-            if (!is_array($row)) {
-                continue;
-            }
-            $map = owner_dash_therapist_row_map($row);
-            $stylist = trim((string) ($map['stylist'] ?? $map['staff'] ?? $map['therapist'] ?? $map['name'] ?? ''));
-            if ($stylist === '') {
-                continue;
-            }
-            $serviceCount = (int) owner_dash_parse_amount(
-                $map['service count'] ?? $map['service_count'] ?? $map['services'] ?? 0
-            );
-            if ($serviceCount <= 0) {
-                continue;
-            }
-            $key = strtolower($stylist);
-            $amount = owner_dash_parse_amount(
-                $map['net service amount']
-                    ?? $map['net_service_amount']
-                    ?? $map['service amount']
-                    ?? $map['amount']
-                    ?? 0
-            );
-            if ($amount <= 0 && isset($perfAmountByName[$key])) {
-                $amount = $perfAmountByName[$key];
-            }
-            $byName[$key] = [
-                'stylist' => $stylist,
-                'service_count' => $serviceCount,
-                'amount' => round($amount, 2),
-            ];
+        $map = owner_dash_therapist_row_map($row);
+        $stylist = trim((string) ($map['staff'] ?? $map['stylist'] ?? $map['therapist'] ?? $map['name'] ?? ''));
+        if ($stylist === '') {
+            continue;
         }
-    }
-
-    // Fallback: performance summary only when service-count report has no rows.
-    if ($byName === [] && !empty($perfRes['ok'])) {
-        foreach ($perfRes['rows'] as $row) {
-            if (!is_array($row)) {
-                continue;
-            }
-            $map = owner_dash_therapist_row_map($row);
-            $stylist = trim((string) ($map['staff'] ?? $map['stylist'] ?? $map['therapist'] ?? $map['name'] ?? ''));
-            if ($stylist === '') {
-                continue;
-            }
-            $serviceCount = (int) owner_dash_parse_amount(
-                $map['service count']
-                    ?? $map['service_count']
-                    ?? $map['total bills']
-                    ?? $map['total_bills']
-                    ?? 0
-            );
-            if ($serviceCount <= 0) {
-                continue;
-            }
-            $amount = owner_dash_parse_amount(
-                $map['total bill value'] ?? $map['total_bill_value'] ?? $map['amount'] ?? 0
-            );
-            $byName[strtolower($stylist)] = [
-                'stylist' => $stylist,
-                'service_count' => $serviceCount,
-                'amount' => round($amount, 2),
-            ];
+        $serviceCount = owner_dash_therapist_service_count($map);
+        if ($serviceCount <= 0) {
+            continue;
         }
+        $amount = owner_dash_parse_amount(
+            $map['total bill value']
+                ?? $map['total_bill_value']
+                ?? $map['net service amount']
+                ?? $map['amount']
+                ?? 0
+        );
+        $rows[] = [
+            'stylist' => $stylist,
+            'service_count' => $serviceCount,
+            'amount' => round($amount, 2),
+        ];
+        $totCount += $serviceCount;
+        $totAmount += $amount;
     }
 
-    $rows = array_values($byName);
     usort($rows, static function (array $a, array $b): int {
         $cmp = ($b['amount'] <=> $a['amount']);
         if ($cmp !== 0) {
@@ -745,13 +792,6 @@ function owner_dash_therapist_performance(array $branches, string $start, string
 
         return ($b['service_count'] <=> $a['service_count']);
     });
-
-    $totCount = 0;
-    $totAmount = 0.0;
-    foreach ($rows as $r) {
-        $totCount += (int) $r['service_count'];
-        $totAmount += (float) $r['amount'];
-    }
 
     return [
         'rows' => $rows,
@@ -1223,6 +1263,26 @@ try {
             'totals' => $cur['totals'],
             'error' => $cur['error'],
             'visible' => true,
+        ], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+
+    if ($action === 'gift_cards') {
+        // Use full branch list so locality is available when filtering one branch.
+        $giftBranches = $branchId > 0 ? owner_dash_list_branches($branchId) : $branches;
+        $cur = owner_dash_gift_card_sales($giftBranches, $start, $end, $branchId > 0 ? $branchId : 0);
+        echo json_encode([
+            'ok' => true,
+            'start' => $start,
+            'end' => $end,
+            'branch_id' => $branchId > 0 ? $branchId : 0,
+            'month_label' => $cur['month_label'],
+            'year' => $cur['year'],
+            'month' => $cur['month'],
+            'grand_total' => $cur['grand_total'],
+            'sale_count' => $cur['sale_count'],
+            'rows' => $cur['rows'],
+            'error' => $cur['error'],
         ], JSON_UNESCAPED_UNICODE);
         exit;
     }

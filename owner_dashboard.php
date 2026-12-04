@@ -785,30 +785,55 @@ $selectedLabel = (new DateTime($monthStart, $tzNow))->format('d-m-Y') . ' - ' . 
     if (preset === 'day') {
       draftStart = ymd;
       draftEnd = ymd;
-    } else if (preset === 'week') {
+      renderCalendars();
+      commitDraft(true);
+      return;
+    }
+    if (preset === 'week') {
       var range = resolveRangeForPreset('week', ymd);
       draftStart = range[0];
       draftEnd = range[1];
-    } else if (preset === 'month') {
+      renderCalendars();
+      commitDraft(true);
+      return;
+    }
+    if (preset === 'month') {
+      // Any day click selects the full calendar month (1st → last day).
       var mRange = resolveRangeForPreset('month', ymd);
       draftStart = mRange[0];
       draftEnd = mRange[1];
-    } else {
-      if (!picking || !draftStart || (draftStart && draftEnd && picking === 'done')) {
-        draftStart = ymd;
-        draftEnd = ymd;
-        picking = 'end';
-      } else {
-        if (ymd < draftStart) {
-          draftEnd = draftStart;
-          draftStart = ymd;
-        } else {
-          draftEnd = ymd;
-        }
-        picking = 'done';
+      var picked = parseYmd(ymd);
+      if (picked) {
+        viewYear = picked.getFullYear();
+        viewMonth = picked.getMonth();
+        fillMonthYearSelects();
       }
+      renderCalendars();
+      commitDraft(true);
+      return;
+    }
+    if (!picking || !draftStart || (draftStart && draftEnd && picking === 'done')) {
+      draftStart = ymd;
+      draftEnd = ymd;
+      picking = 'end';
+    } else {
+      if (ymd < draftStart) {
+        draftEnd = draftStart;
+        draftStart = ymd;
+      } else {
+        draftEnd = ymd;
+      }
+      picking = 'done';
     }
     renderCalendars();
+  }
+
+  function syncDraftToViewedMonth() {
+    if (presetEl.value !== 'month') return;
+    var anchor = viewYear + '-' + pad(viewMonth + 1) + '-01';
+    var mRange = resolveRangeForPreset('month', anchor);
+    draftStart = mRange[0];
+    draftEnd = mRange[1];
   }
 
   function openPopover() {
@@ -1084,6 +1109,7 @@ $selectedLabel = (new DateTime($monthStart, $tzNow))->format('d-m-Y') . ' - ' . 
     viewYear = d.getFullYear();
     viewMonth = d.getMonth();
     fillMonthYearSelects();
+    syncDraftToViewedMonth();
     renderCalendars();
   });
   document.getElementById('owner-cal-next').addEventListener('click', function () {
@@ -1091,14 +1117,17 @@ $selectedLabel = (new DateTime($monthStart, $tzNow))->format('d-m-Y') . ' - ' . 
     viewYear = d.getFullYear();
     viewMonth = d.getMonth();
     fillMonthYearSelects();
+    syncDraftToViewedMonth();
     renderCalendars();
   });
   monthSel.addEventListener('change', function () {
     viewMonth = Number(monthSel.value);
+    syncDraftToViewedMonth();
     renderCalendars();
   });
   yearSel.addEventListener('change', function () {
     viewYear = Number(yearSel.value);
+    syncDraftToViewedMonth();
     renderCalendars();
   });
   document.addEventListener('click', function (e) {

@@ -591,11 +591,12 @@ function owner_dash_service_performance(array $branches, string $start, string $
 }
 
 /**
- * Leads: Meta-fb / Insta-Fb → Meta Ad; everything else → Google.
+ * Leads: Meta Ad = Insta-Fb sourceName count (same as leads.php); everything else → Google.
+ * Optional branch_id matches leads.php branch filter.
  *
  * @return array{total:int,meta_ad:int,google:int}
  */
-function owner_dash_leads_counts(string $start, string $end): array
+function owner_dash_leads_counts(string $start, string $end, int $branchId = 0): array
 {
     $empty = ['total' => 0, 'meta_ad' => 0, 'google' => 0];
     $map = leads_meta_leads_column_map();
@@ -604,7 +605,7 @@ function owner_dash_leads_counts(string $start, string $end): array
     }
     $qCreated = leads_ml_qualify_ml($map, ['Created_Datetime', 'created_datetime', 'DateTime']);
     $qSource = leads_ml_qualify_ml($map, ['sourceName', 'SourceName']);
-    $qCampaign = leads_ml_qualify_ml($map, ['Campaiign', 'Campaign', 'campaign']);
+    $qBranch = leads_ml_qualify_ml($map, ['branch_id', 'BranchId']);
     if ($qCreated === null) {
         return $empty;
     }
@@ -622,20 +623,26 @@ function owner_dash_leads_counts(string $start, string $end): array
         return $empty;
     }
 
+    // Same rule as leads.php Insta-Fb filter: sourceName = 'insta-fb'
     $metaExpr = '0';
     if ($qSource !== null) {
-        $metaExpr = 'CASE WHEN LOWER(TRIM(IFNULL(' . $qSource . ', \'\'))) IN (\'insta-fb\', \'meta-fb\', \'meta_fb\', \'facebook\', \'instagram\', \'fb\') THEN 1 ELSE 0 END';
-    } elseif ($qCampaign !== null) {
-        $metaExpr = 'CASE WHEN LOWER(TRIM(IFNULL(' . $qCampaign . ', \'\'))) IN (\'insta-fb\', \'meta-fb\') THEN 1 ELSE 0 END';
+        $metaExpr = 'CASE WHEN LOWER(TRIM(IFNULL(' . $qSource . ', \'\'))) = \'insta-fb\' THEN 1 ELSE 0 END';
+    }
+
+    $where = $qCreated . ' >= :a AND ' . $qCreated . ' <= :b';
+    $bind = ['a' => $startUtc, 'b' => $endUtc];
+    if ($branchId > 0 && $qBranch !== null) {
+        $where .= ' AND ' . $qBranch . ' = :branch_id';
+        $bind['branch_id'] = $branchId;
     }
 
     try {
         $sql = 'SELECT COUNT(*) AS total,
                        SUM(' . $metaExpr . ') AS meta_ad
                 FROM ' . META_LEADS_TABLE_SQL . ' ml
-                WHERE ' . $qCreated . ' >= :a AND ' . $qCreated . ' <= :b';
+                WHERE ' . $where;
         $st = db()->prepare($sql);
-        $st->execute(['a' => $startUtc, 'b' => $endUtc]);
+        $st->execute($bind);
         $row = $st->fetch(PDO::FETCH_ASSOC) ?: [];
         $total = (int) ($row['total'] ?? 0);
         $meta = (int) ($row['meta_ad'] ?? 0);
@@ -742,10 +749,11 @@ try {
     }
 
     if ($action === 'leads') {
-        $cur = owner_dash_leads_counts($start, $end);
+        $leadsBranchId = $branchId > 0 ? $branchId : 0;
+        $cur = owner_dash_leads_counts($start, $end, $leadsBranchId);
         $prevCounts = ['total' => 0, 'meta_ad' => 0, 'google' => 0];
         if ($prev !== null) {
-            $prevCounts = owner_dash_leads_counts($prev[0], $prev[1]);
+            $prevCounts = owner_dash_leads_counts($prev[0], $prev[1], $leadsBranchId);
         }
         echo json_encode([
             'ok' => true,

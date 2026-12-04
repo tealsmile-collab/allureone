@@ -228,6 +228,39 @@ $selectedLabel = (new DateTime($monthStart, $tzNow))->format('d-m-Y') . ' - ' . 
             </div>
         </article>
     </section>
+
+    <section class="owner-dash__therapists owner-dash__collapsible" id="owner-therapists-section" hidden>
+        <article class="card owner-section" data-section="therapists" id="owner-therapists-card">
+            <div class="card__head"><span>Therapist Performance</span></div>
+            <div class="owner-section__loader" aria-hidden="true">
+                <div class="owner-dash__spinner" role="status" aria-label="Loading therapist performance"></div>
+                <p>Loading therapist performance…</p>
+            </div>
+            <div class="card__body owner-section__body">
+                <p class="owner-chart-empty" id="owner-therapists-empty" hidden>No therapist services for this range.</p>
+                <p class="main__meta" id="owner-therapists-error" hidden></p>
+                <div class="table-wrap" id="owner-therapists-table-wrap" hidden>
+                    <table class="data leads-summary-table" id="owner-therapists-table">
+                        <thead>
+                            <tr>
+                                <th scope="col">Therapist</th>
+                                <th scope="col">Service count</th>
+                                <th scope="col">Amount</th>
+                            </tr>
+                        </thead>
+                        <tbody id="owner-therapists-body"></tbody>
+                        <tfoot>
+                            <tr class="leads-summary-table__total-row">
+                                <th class="leads-summary-table__total-label" scope="row">Totals</th>
+                                <td id="owner-therapists-tot-count">0</td>
+                                <td id="owner-therapists-tot-amount">0</td>
+                            </tr>
+                        </tfoot>
+                    </table>
+                </div>
+            </div>
+        </article>
+    </section>
 </div>
 
 <style>
@@ -590,6 +623,19 @@ $selectedLabel = (new DateTime($monthStart, $tzNow))->format('d-m-Y') . ' - ' . 
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 0.75rem;
+}
+.owner-dash__therapists {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 1rem;
+}
+.owner-dash__therapists[hidden] {
+  display: none !important;
+}
+#owner-therapists-table td.leads-summary-table__amt,
+#owner-therapists-tot-amount {
+  text-align: right;
+  white-space: nowrap;
 }
 .owner-dash.is-meta-drilldown .owner-dash__collapsible {
   display: none !important;
@@ -1132,6 +1178,66 @@ $selectedLabel = (new DateTime($monthStart, $tzNow))->format('d-m-Y') . ' - ' . 
     document.getElementById('insight-visits').textContent = intFmt(payload.total_visits || 0);
   }
 
+  var therapistsSection = document.getElementById('owner-therapists-section');
+  var therapistsCard = document.getElementById('owner-therapists-card');
+  var therapistsBody = document.getElementById('owner-therapists-body');
+  var therapistsEmpty = document.getElementById('owner-therapists-empty');
+  var therapistsError = document.getElementById('owner-therapists-error');
+  var therapistsWrap = document.getElementById('owner-therapists-table-wrap');
+
+  function setTherapistsVisible(visible) {
+    if (!therapistsSection) return;
+    therapistsSection.hidden = !visible;
+    if (!visible && therapistsCard) {
+      therapistsCard.classList.remove('is-loading');
+    }
+  }
+
+  function renderTherapists(payload) {
+    var visible = !!(payload && payload.visible);
+    setTherapistsVisible(visible);
+    if (!visible) return;
+
+    var rows = (payload && payload.rows) || [];
+    var totals = (payload && payload.totals) || {};
+    var err = payload && payload.error ? String(payload.error) : '';
+
+    if (therapistsError) {
+      therapistsError.hidden = !err;
+      therapistsError.textContent = err;
+    }
+    if (therapistsBody) therapistsBody.innerHTML = '';
+    rows.forEach(function (row) {
+      var tr = document.createElement('tr');
+      [
+        row.stylist || '—',
+        intFmt(row.service_count || 0),
+        money(row.amount || 0)
+      ].forEach(function (val, idx) {
+        var td = document.createElement('td');
+        td.textContent = val;
+        if (idx === 0) td.className = 'leads-summary-table__location';
+        if (idx === 2) td.className = 'leads-summary-table__amt';
+        tr.appendChild(td);
+      });
+      if (therapistsBody) therapistsBody.appendChild(tr);
+    });
+
+    var totCount = document.getElementById('owner-therapists-tot-count');
+    var totAmount = document.getElementById('owner-therapists-tot-amount');
+    if (totCount) totCount.textContent = intFmt(totals.service_count || 0);
+    if (totAmount) totAmount.textContent = money(totals.amount || 0);
+
+    var hasRows = rows.length > 0;
+    if (therapistsEmpty) {
+      therapistsEmpty.hidden = hasRows || !!err;
+      if (!hasRows && !err) {
+        therapistsEmpty.textContent = 'No therapist services for this range.';
+      }
+    }
+    if (therapistsWrap) therapistsWrap.hidden = !hasRows;
+  }
+
   function renderLeads(payload) {
     document.getElementById('metric-leads').textContent = intFmt(payload.total || 0);
     setDelta(document.getElementById('metric-leads-delta'), payload.growth_pct);
@@ -1323,6 +1429,15 @@ $selectedLabel = (new DateTime($monthStart, $tzNow))->format('d-m-Y') . ' - ' . 
     loadSection('revenue', renderRevenue);
     loadSection('unique_customers', renderCustomers);
     loadSection('services', renderServices);
+
+    var bid = Number(branchEl.value || 0);
+    if (bid > 0) {
+      setTherapistsVisible(true);
+      setSectionLoading('therapists', true);
+      loadSection('therapists', renderTherapists);
+    } else {
+      setTherapistsVisible(false);
+    }
   }
 
   function loadBootstrap() {
@@ -1408,6 +1523,9 @@ $selectedLabel = (new DateTime($monthStart, $tzNow))->format('d-m-Y') . ' - ' . 
 
   form.addEventListener('submit', function (e) {
     e.preventDefault();
+    refreshAll();
+  });
+  branchEl.addEventListener('change', function () {
     refreshAll();
   });
 

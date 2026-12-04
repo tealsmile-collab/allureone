@@ -592,6 +592,178 @@ function owner_dash_service_performance(array $branches, string $start, string $
 }
 
 /**
+ * Normalize Dingg staff/stylist row keys to a lowercase map.
+ *
+ * @param array<string,mixed> $row
+ * @return array<string,mixed>
+ */
+function owner_dash_therapist_row_map(array $row): array
+{
+    $map = [];
+    foreach ($row as $k => $v) {
+        $map[strtolower(trim((string) $k))] = $v;
+    }
+
+    return $map;
+}
+
+/**
+ * Therapist performance for one branch.
+ *
+ * Prefers Dingg staff_service_summary (stylist + service count + net service amount).
+ * Falls back to staff_performance_summary for names/amount, overlaying service count
+ * from staff_service_summary when available. Rows with service count = 0 are omitted.
+ *
+ * @param list<array{branch_id:int,branch_name:string,is_dingg:bool,enable_sale_record:bool}> $branches
+ *
+ * @return array{
+ *   rows:list<array{stylist:string,service_count:int,amount:float}>,
+ *   totals:array{service_count:int,amount:float},
+ *   error:?string
+ * }
+ */
+function owner_dash_therapist_performance(array $branches, string $start, string $end): array
+{
+    $empty = [
+        'rows' => [],
+        'totals' => ['service_count' => 0, 'amount' => 0.0],
+        'error' => null,
+    ];
+    if ($branches === []) {
+        return $empty + ['error' => 'Select a branch to view therapist performance'];
+    }
+    $branch = $branches[0];
+    if (empty($branch['is_dingg'])) {
+        return $empty + ['error' => 'Therapist performance is available for Dingg branches only'];
+    }
+
+    $bid = (int) $branch['branch_id'];
+    $svcRes = owner_dash_fetch_sales_report_for_branch($bid, 'staff_service_summary', $start, $end, 'month');
+    $perfRes = owner_dash_fetch_sales_report_for_branch($bid, 'staff_performance_summary', $start, $end, 'month');
+
+    if (!$svcRes['ok'] && !$perfRes['ok']) {
+        $err = trim((string) ($svcRes['error'] ?? $perfRes['error'] ?? 'Could not load therapist performance'));
+
+        return $empty + ['error' => $err !== '' ? $err : 'Could not load therapist performance'];
+    }
+
+    /** @var array<string,array{stylist:string,service_count:int,amount:float}> $byName */
+    $byName = [];
+    /** @var array<string,float> $perfAmountByName */
+    $perfAmountByName = [];
+
+    if (!empty($perfRes['ok'])) {
+        foreach ($perfRes['rows'] as $row) {
+            if (!is_array($row)) {
+                continue;
+            }
+            $map = owner_dash_therapist_row_map($row);
+            $stylist = trim((string) ($map['staff'] ?? $map['stylist'] ?? $map['therapist'] ?? $map['name'] ?? ''));
+            if ($stylist === '') {
+                continue;
+            }
+            $perfAmountByName[strtolower($stylist)] = owner_dash_parse_amount(
+                $map['total bill value'] ?? $map['total_bill_value'] ?? $map['amount'] ?? 0
+            );
+        }
+    }
+
+    // Prefer staff_service_summary → service count (+ net service amount).
+    if (!empty($svcRes['ok'])) {
+        foreach ($svcRes['rows'] as $row) {
+            if (!is_array($row)) {
+                continue;
+            }
+            $map = owner_dash_therapist_row_map($row);
+            $stylist = trim((string) ($map['stylist'] ?? $map['staff'] ?? $map['therapist'] ?? $map['name'] ?? ''));
+            if ($stylist === '') {
+                continue;
+            }
+            $serviceCount = (int) owner_dash_parse_amount(
+                $map['service count'] ?? $map['service_count'] ?? $map['services'] ?? 0
+            );
+            if ($serviceCount <= 0) {
+                continue;
+            }
+            $key = strtolower($stylist);
+            $amount = owner_dash_parse_amount(
+                $map['net service amount']
+                    ?? $map['net_service_amount']
+                    ?? $map['service amount']
+                    ?? $map['amount']
+                    ?? 0
+            );
+            if ($amount <= 0 && isset($perfAmountByName[$key])) {
+                $amount = $perfAmountByName[$key];
+            }
+            $byName[$key] = [
+                'stylist' => $stylist,
+                'service_count' => $serviceCount,
+                'amount' => round($amount, 2),
+            ];
+        }
+    }
+
+    // Fallback: performance summary only when service-count report has no rows.
+    if ($byName === [] && !empty($perfRes['ok'])) {
+        foreach ($perfRes['rows'] as $row) {
+            if (!is_array($row)) {
+                continue;
+            }
+            $map = owner_dash_therapist_row_map($row);
+            $stylist = trim((string) ($map['staff'] ?? $map['stylist'] ?? $map['therapist'] ?? $map['name'] ?? ''));
+            if ($stylist === '') {
+                continue;
+            }
+            $serviceCount = (int) owner_dash_parse_amount(
+                $map['service count']
+                    ?? $map['service_count']
+                    ?? $map['total bills']
+                    ?? $map['total_bills']
+                    ?? 0
+            );
+            if ($serviceCount <= 0) {
+                continue;
+            }
+            $amount = owner_dash_parse_amount(
+                $map['total bill value'] ?? $map['total_bill_value'] ?? $map['amount'] ?? 0
+            );
+            $byName[strtolower($stylist)] = [
+                'stylist' => $stylist,
+                'service_count' => $serviceCount,
+                'amount' => round($amount, 2),
+            ];
+        }
+    }
+
+    $rows = array_values($byName);
+    usort($rows, static function (array $a, array $b): int {
+        $cmp = ($b['amount'] <=> $a['amount']);
+        if ($cmp !== 0) {
+            return $cmp;
+        }
+
+        return ($b['service_count'] <=> $a['service_count']);
+    });
+
+    $totCount = 0;
+    $totAmount = 0.0;
+    foreach ($rows as $r) {
+        $totCount += (int) $r['service_count'];
+        $totAmount += (float) $r['amount'];
+    }
+
+    return [
+        'rows' => $rows,
+        'totals' => [
+            'service_count' => $totCount,
+            'amount' => round($totAmount, 2),
+        ],
+        'error' => null,
+    ];
+}
+
+/**
  * Converted status id from allureone_leads_status (status_key = converted), same as leads.php.
  */
 function owner_dash_leads_converted_status_id(): int
@@ -1023,6 +1195,34 @@ try {
             'rows' => $summary['rows'],
             'totals' => $summary['totals'],
             'error' => $summary['error'],
+        ], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+
+    if ($action === 'therapists') {
+        if ($branchId <= 0) {
+            echo json_encode([
+                'ok' => true,
+                'start' => $start,
+                'end' => $end,
+                'branch_id' => 0,
+                'rows' => [],
+                'totals' => ['service_count' => 0, 'amount' => 0],
+                'error' => null,
+                'visible' => false,
+            ], JSON_UNESCAPED_UNICODE);
+            exit;
+        }
+        $cur = owner_dash_therapist_performance($branches, $start, $end);
+        echo json_encode([
+            'ok' => true,
+            'start' => $start,
+            'end' => $end,
+            'branch_id' => $branchId,
+            'rows' => $cur['rows'],
+            'totals' => $cur['totals'],
+            'error' => $cur['error'],
+            'visible' => true,
         ], JSON_UNESCAPED_UNICODE);
         exit;
     }

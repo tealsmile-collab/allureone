@@ -68,6 +68,9 @@ $appCssVer = is_file($appCssPath) ? (string) filemtime($appCssPath) : '1';
             <?php $isAdminMenuRole = ($userRoleId === ROLE_SUPERADMIN || $userRoleId === ROLE_ADMIN); ?>
             <?php if (!$isAccountsRole && !$isFranchiseOfficerRole && !$isAppointmentStaffRole): ?>
                 <a class="sidebar__link<?= ($activeNav === 'dashboard') ? ' is-active' : '' ?>" href="dashboard.php">Dashboard</a>
+                <?php if ($userRoleId === ROLE_SUPERADMIN || $userRoleId === ROLE_ADMIN): ?>
+                    <a class="sidebar__link<?= ($activeNav === 'owner_dashboard') ? ' is-active' : '' ?>" href="owner_dashboard.php">New Dashboard</a>
+                <?php endif; ?>
                 <?php if ($isAuditAdminRole && $canBranchVisits): ?>
                     <a class="sidebar__link<?= ($activeNav === 'visits') ? ' is-active' : '' ?>" href="visits.php">Visits</a>
                 <?php endif; ?>

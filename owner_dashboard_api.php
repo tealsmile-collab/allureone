@@ -1,0 +1,769 @@
+<?php
+declare(strict_types=1);
+
+require_once __DIR__ . '/bootstrap.php';
+require_once __DIR__ . '/includes/leads_helpers.php';
+
+require_login();
+require_owner_dashboard_access();
+
+header('Content-Type: application/json; charset=utf-8');
+set_time_limit(300);
+
+/**
+ * @return string Y-m-d in Asia/Kolkata
+ */
+function owner_dash_today_ymd(): string
+{
+    try {
+        return (new DateTime('now', new DateTimeZone('Asia/Kolkata')))->format('Y-m-d');
+    } catch (Throwable $e) {
+        return date('Y-m-d');
+    }
+}
+
+function owner_dash_parse_amount(mixed $val): float
+{
+    if ($val === null || $val === '') {
+        return 0.0;
+    }
+    if (is_numeric($val)) {
+        return (float) $val;
+    }
+    $cleaned = preg_replace('/[^0-9.\-]/', '', (string) $val);
+
+    return is_numeric($cleaned) ? (float) $cleaned : 0.0;
+}
+
+function owner_dash_branch_is_excluded(array $branch): bool
+{
+    $loc = strtolower(trim((string) ($branch['locality'] ?? '')));
+    $bn = strtolower(trim((string) ($branch['business_name'] ?? '')));
+    $hay = $loc . ' ' . $bn;
+
+    return str_contains($hay, 'vadodara');
+}
+
+function owner_dash_branch_label(array $branch): string
+{
+    $loc = trim((string) ($branch['locality'] ?? ''));
+    $bn = trim((string) ($branch['business_name'] ?? ''));
+    $id = (int) ($branch['id'] ?? 0);
+
+    return $loc !== '' ? $loc : ($bn !== '' ? $bn : ('Branch #' . $id));
+}
+
+/**
+ * @return list<array{branch_id:int,branch_name:string,is_dingg:bool,enable_sale_record:bool}>
+ */
+function owner_dash_list_branches(?int $onlyBranchId = null): array
+{
+    $sql = 'SELECT id, business_name, locality, isDingg, enableSaleRecord
+            FROM allureone_branch
+            WHERE isActive = 1';
+    $params = [];
+    if ($onlyBranchId !== null && $onlyBranchId > 0) {
+        $sql .= ' AND id = :id';
+        $params['id'] = $onlyBranchId;
+    }
+    $sql .= ' ORDER BY locality ASC, business_name ASC';
+    $st = db()->prepare($sql);
+    $st->execute($params);
+    $rows = $st->fetchAll(PDO::FETCH_ASSOC) ?: [];
+    $out = [];
+    foreach ($rows as $row) {
+        if (!is_array($row) || owner_dash_branch_is_excluded($row)) {
+            continue;
+        }
+        $out[] = [
+            'branch_id' => (int) ($row['id'] ?? 0),
+            'branch_name' => owner_dash_branch_label($row),
+            'is_dingg' => (int) ($row['isDingg'] ?? 0) === 1,
+            'enable_sale_record' => (int) ($row['enableSaleRecord'] ?? 0) === 1,
+        ];
+    }
+
+    return $out;
+}
+
+function owner_dash_branch_session_key(int $branchId): string
+{
+    if ($branchId <= 0) {
+        return '';
+    }
+    try {
+        $st = db()->prepare(
+            'SELECT session_key
+             FROM allureone_session_data
+             WHERE branch_id = :branch_id
+             ORDER BY updated_date DESC
+             LIMIT 1'
+        );
+        $st->execute(['branch_id' => $branchId]);
+
+        return trim((string) ($st->fetchColumn() ?: ''));
+    } catch (Throwable $e) {
+        error_log('Owner dashboard session key: ' . $e->getMessage());
+
+        return '';
+    }
+}
+
+function owner_dash_admin_fallback_token(): string
+{
+    try {
+        $st = db()->query(
+            "SELECT session_key
+             FROM allureone_session_data
+             WHERE LOWER(TRIM(mobile_number)) = 'admin'
+             ORDER BY updated_date DESC
+             LIMIT 1"
+        );
+        $tok = trim((string) ($st->fetchColumn() ?: ''));
+        if ($tok !== '') {
+            return $tok;
+        }
+    } catch (Throwable $e) {
+        error_log('Owner dashboard admin token: ' . $e->getMessage());
+    }
+
+    return '';
+}
+
+function owner_dash_is_unauthorized_error(?string $error, int $http = 0): bool
+{
+    if ($http === 401 || $http === 403 || $http === 422) {
+        return true;
+    }
+    $e = strtolower(trim((string) $error));
+    if ($e === '') {
+        return false;
+    }
+
+    return str_contains($e, 'not authorized')
+        || str_contains($e, 'no access')
+        || str_contains($e, 'unauthorized');
+}
+
+/**
+ * @return array{ok:bool,http:int,error:?string,rows:list<array<string,mixed>>,keys:list<string>}
+ */
+function owner_dash_fetch_sales_report(
+    string $token,
+    string $reportType,
+    string $startDate,
+    string $endDate,
+    string $locations,
+    string $rangeType
+): array {
+    $config = require __DIR__ . '/config.php';
+    $base = trim((string) (($config['dingg']['daily_sale_url'] ?? 'https://api.dingg.app/api/v1/vendor/report/sales')));
+    if ($base === '' || $token === '') {
+        return ['ok' => false, 'http' => 0, 'error' => 'missing_token_or_url', 'rows' => [], 'keys' => []];
+    }
+
+    $params = [
+        'start_date' => $startDate,
+        'report_type' => $reportType,
+        'locations' => $locations,
+        'app_type' => 'web',
+        'range_type' => $rangeType,
+    ];
+    if ($endDate !== '') {
+        $params['end_date'] = $endDate;
+    }
+    $url = $base . (str_contains($base, '?') ? '&' : '?') . http_build_query($params, '', '&', PHP_QUERY_RFC3986);
+    $resp = dingg_http_request_authenticated('GET', $url, $token, null);
+    $http = (int) ($resp['http'] ?? 0);
+    $body = (string) ($resp['body'] ?? '');
+    $json = json_decode($body, true);
+
+    if ($http < 200 || $http >= 300) {
+        $msg = is_array($json) ? trim((string) ($json['message'] ?? '')) : '';
+
+        return [
+            'ok' => false,
+            'http' => $http,
+            'error' => $msg !== '' ? $msg : ('HTTP ' . $http),
+            'rows' => [],
+            'keys' => [],
+        ];
+    }
+    if (!is_array($json)) {
+        return ['ok' => false, 'http' => $http, 'error' => 'invalid_json', 'rows' => [], 'keys' => []];
+    }
+    if (array_key_exists('success', $json) && $json['success'] === false) {
+        $msg = trim((string) ($json['message'] ?? 'request_failed'));
+
+        return ['ok' => false, 'http' => $http, 'error' => $msg !== '' ? $msg : 'request_failed', 'rows' => [], 'keys' => []];
+    }
+    if (isset($json['status']) && strtolower((string) $json['status']) !== 'success') {
+        $msg = trim((string) ($json['message'] ?? 'request_failed'));
+
+        return ['ok' => false, 'http' => $http, 'error' => $msg !== '' ? $msg : 'request_failed', 'rows' => [], 'keys' => []];
+    }
+
+    $rows = $json['data'] ?? [];
+    if (!is_array($rows)) {
+        $rows = [];
+    }
+    $keys = [];
+    if (isset($json['key']) && is_array($json['key'])) {
+        foreach ($json['key'] as $k) {
+            if (is_array($k)) {
+                $keys[] = (string) ($k['name'] ?? '');
+            }
+        }
+    }
+
+    return ['ok' => true, 'http' => $http, 'error' => null, 'rows' => array_values($rows), 'keys' => $keys];
+}
+
+/**
+ * @return array{ok:bool,http:int,error:?string,rows:list<array<string,mixed>>}
+ */
+function owner_dash_fetch_sales_report_for_branch(
+    int $branchId,
+    string $reportType,
+    string $startDate,
+    string $endDate,
+    string $rangeType
+): array {
+    $token = owner_dash_branch_session_key($branchId);
+    $result = null;
+    if ($token !== '') {
+        $result = owner_dash_fetch_sales_report($token, $reportType, $startDate, $endDate, 'null', $rangeType);
+        if ($result['ok']) {
+            return $result;
+        }
+        if (!owner_dash_is_unauthorized_error($result['error'] ?? null, (int) ($result['http'] ?? 0))) {
+            return $result;
+        }
+    }
+
+    $adminTok = owner_dash_admin_fallback_token();
+    if ($adminTok === '' || $adminTok === $token) {
+        return $result ?? ['ok' => false, 'http' => 0, 'error' => 'No session token', 'rows' => []];
+    }
+
+    return owner_dash_fetch_sales_report(
+        $adminTok,
+        $reportType,
+        $startDate,
+        $endDate,
+        (string) $branchId,
+        $rangeType
+    );
+}
+
+/**
+ * @return array{0:string,1:string}|null [startYmd, endYmd]
+ */
+function owner_dash_resolve_range(string $preset, string $start, string $end): ?array
+{
+    $today = owner_dash_today_ymd();
+    $tz = new DateTimeZone('Asia/Kolkata');
+    try {
+        // Day / week / month / custom always prefer explicit start/end from the picker.
+        if (in_array($preset, ['day', 'week', 'month', 'custom', 'this_month'], true)
+            && preg_match('/^\d{4}-\d{2}-\d{2}$/', $start) === 1
+            && preg_match('/^\d{4}-\d{2}-\d{2}$/', $end) === 1
+            && $start <= $end
+        ) {
+            return [$start, $end];
+        }
+
+        if ($preset === 'day') {
+            $d = preg_match('/^\d{4}-\d{2}-\d{2}$/', $start) === 1 ? $start : $today;
+
+            return [$d, $d];
+        }
+
+        if ($preset === 'week') {
+            $anchorYmd = preg_match('/^\d{4}-\d{2}-\d{2}$/', $start) === 1 ? $start : $today;
+            $anchor = new DateTime($anchorYmd . ' 00:00:00', $tz);
+            // Monday-start week (matches Dingg calendar).
+            $dow = (int) $anchor->format('N'); // 1=Mon … 7=Sun
+            $from = (clone $anchor)->modify('-' . ($dow - 1) . ' days');
+            $to = (clone $from)->modify('+6 days');
+
+            return [$from->format('Y-m-d'), $to->format('Y-m-d')];
+        }
+
+        if ($preset === 'month' || $preset === 'this_month') {
+            $anchorYmd = preg_match('/^\d{4}-\d{2}-\d{2}$/', $start) === 1 ? $start : $today;
+            $anchor = new DateTime($anchorYmd . ' 00:00:00', $tz);
+            $from = (clone $anchor)->modify('first day of this month')->format('Y-m-d');
+            $to = (clone $anchor)->modify('last day of this month')->format('Y-m-d');
+
+            return [$from, $to];
+        }
+
+        if ($preset === 'last_30') {
+            $anchor = new DateTime($today . ' 00:00:00', $tz);
+            $to = $anchor->format('Y-m-d');
+            $from = (clone $anchor)->modify('-29 days')->format('Y-m-d');
+
+            return [$from, $to];
+        }
+
+        if ($preset === 'custom') {
+            if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $start) !== 1 || preg_match('/^\d{4}-\d{2}-\d{2}$/', $end) !== 1) {
+                return null;
+            }
+            if ($start > $end) {
+                return null;
+            }
+
+            return [$start, $end];
+        }
+    } catch (Throwable $e) {
+        return null;
+    }
+
+    return null;
+}
+
+/**
+ * Previous period of equal length ending the day before $start.
+ *
+ * @return array{0:string,1:string}|null
+ */
+function owner_dash_previous_range(string $start, string $end): ?array
+{
+    try {
+        $tz = new DateTimeZone('Asia/Kolkata');
+        $startDt = new DateTime($start . ' 00:00:00', $tz);
+        $endDt = new DateTime($end . ' 00:00:00', $tz);
+        $days = (int) $startDt->diff($endDt)->days + 1;
+        $prevEnd = (clone $startDt)->modify('-1 day');
+        $prevStart = (clone $prevEnd)->modify('-' . ($days - 1) . ' days');
+
+        return [$prevStart->format('Y-m-d'), $prevEnd->format('Y-m-d')];
+    } catch (Throwable $e) {
+        return null;
+    }
+}
+
+function owner_dash_pct_change(float $current, float $previous): ?float
+{
+    if ($previous == 0.0) {
+        return $current > 0 ? 100.0 : null;
+    }
+
+    return round((($current - $previous) / $previous) * 100, 1);
+}
+
+/**
+ * @param list<array{branch_id:int,branch_name:string,is_dingg:bool,enable_sale_record:bool}> $branches
+ *
+ * @return array<string,float> date => total
+ */
+function owner_dash_sale_record_totals(array $branches, string $start, string $end): array
+{
+    $ids = [];
+    foreach ($branches as $b) {
+        if (!empty($b['enable_sale_record'])) {
+            $ids[] = (int) $b['branch_id'];
+        }
+    }
+    if ($ids === []) {
+        return [];
+    }
+    $placeholders = implode(',', array_fill(0, count($ids), '?'));
+    try {
+        $st = db()->prepare(
+            "SELECT SaleDate AS d, SUM(TotalSale) AS total
+             FROM allureone_salerecord
+             WHERE IsActive = 1
+               AND SaleDate >= ?
+               AND SaleDate <= ?
+               AND BranchId IN ($placeholders)
+             GROUP BY SaleDate"
+        );
+        $bind = array_merge([$start, $end], $ids);
+        $st->execute($bind);
+        $out = [];
+        while ($row = $st->fetch(PDO::FETCH_ASSOC)) {
+            $d = (string) ($row['d'] ?? '');
+            if ($d !== '') {
+                $out[$d] = (float) ($row['total'] ?? 0);
+            }
+        }
+
+        return $out;
+    } catch (Throwable $e) {
+        error_log('Owner dashboard sale record totals: ' . $e->getMessage());
+
+        return [];
+    }
+}
+
+/**
+ * @param list<array{branch_id:int,branch_name:string,is_dingg:bool,enable_sale_record:bool}> $branches
+ *
+ * @return array{series:list<array{date:string,revenue:float}>,total:float,errors:list<string>}
+ */
+function owner_dash_revenue_trend(array $branches, string $start, string $end): array
+{
+    $byDate = [];
+    try {
+        $tz = new DateTimeZone('Asia/Kolkata');
+        $cursor = new DateTime($start . ' 00:00:00', $tz);
+        $last = new DateTime($end . ' 00:00:00', $tz);
+        while ($cursor <= $last) {
+            $byDate[$cursor->format('Y-m-d')] = 0.0;
+            $cursor->modify('+1 day');
+        }
+    } catch (Throwable $e) {
+        return ['series' => [], 'total' => 0.0, 'errors' => ['Invalid date range']];
+    }
+
+    $errors = [];
+    foreach ($branches as $branch) {
+        if (empty($branch['is_dingg'])) {
+            continue;
+        }
+        $bid = (int) $branch['branch_id'];
+        $res = owner_dash_fetch_sales_report_for_branch($bid, 'by_revenue', $start, $end, 'custom');
+        if (!$res['ok']) {
+            $errors[] = $branch['branch_name'] . ': ' . (string) ($res['error'] ?? 'failed');
+            continue;
+        }
+        foreach ($res['rows'] as $row) {
+            if (!is_array($row)) {
+                continue;
+            }
+            $d = trim((string) ($row['date'] ?? ''));
+            if ($d === '' || !array_key_exists($d, $byDate)) {
+                continue;
+            }
+            $byDate[$d] += owner_dash_parse_amount($row['total collection'] ?? null);
+        }
+    }
+
+    $saleRecord = owner_dash_sale_record_totals($branches, $start, $end);
+    foreach ($saleRecord as $d => $amt) {
+        if (array_key_exists($d, $byDate)) {
+            $byDate[$d] += $amt;
+        }
+    }
+
+    $series = [];
+    $total = 0.0;
+    foreach ($byDate as $d => $amt) {
+        $series[] = ['date' => $d, 'revenue' => round($amt, 2)];
+        $total += $amt;
+    }
+
+    return ['series' => $series, 'total' => round($total, 2), 'errors' => $errors];
+}
+
+/**
+ * @param list<array{branch_id:int,branch_name:string,is_dingg:bool,enable_sale_record:bool}> $branches
+ *
+ * @return array{unique_customers:int,total_visits:int,errors:list<string>}
+ */
+function owner_dash_unique_customers(array $branches, string $start, string $end): array
+{
+    $mobiles = [];
+    $totalVisits = 0;
+    $errors = [];
+    foreach ($branches as $branch) {
+        if (empty($branch['is_dingg'])) {
+            continue;
+        }
+        $bid = (int) $branch['branch_id'];
+        $res = owner_dash_fetch_sales_report_for_branch($bid, 'customer_visits', $start, $end, 'month');
+        if (!$res['ok']) {
+            $errors[] = $branch['branch_name'] . ': ' . (string) ($res['error'] ?? 'failed');
+            continue;
+        }
+        foreach ($res['rows'] as $row) {
+            if (!is_array($row)) {
+                continue;
+            }
+            $map = [];
+            foreach ($row as $k => $v) {
+                $map[strtolower(trim((string) $k))] = $v;
+            }
+            $mobile = preg_replace('/\D+/', '', (string) ($map['mobile'] ?? ''));
+            $name = strtolower(trim((string) ($map['customer name'] ?? '')));
+            $key = $mobile !== '' ? $mobile : ('n:' . $name . ':' . $bid);
+            if ($key === 'n:' || $key === 'n::' . $bid) {
+                continue;
+            }
+            $mobiles[$key] = true;
+            $totalVisits += (int) owner_dash_parse_amount($map['total visits'] ?? 1);
+        }
+    }
+
+    return [
+        'unique_customers' => count($mobiles),
+        'total_visits' => $totalVisits,
+        'errors' => $errors,
+    ];
+}
+
+function owner_dash_service_category(string $serviceName): string
+{
+    $s = strtolower(trim($serviceName));
+    if ($s === '') {
+        return 'Others';
+    }
+    if (str_contains($s, 'thai')) {
+        return 'Thai Massage';
+    }
+    if (str_contains($s, 'swedish')) {
+        return 'Swedish Massage';
+    }
+    if (str_contains($s, 'deep tissue') || str_contains($s, 'deeptissue')) {
+        return 'Deep Tissue';
+    }
+    if (str_contains($s, 'aroma')) {
+        return 'Aroma Therapy';
+    }
+    if (str_contains($s, 'four hand') || str_contains($s, 'four-hand') || str_contains($s, '4 hand') || str_contains($s, 'signature')) {
+        return 'Signature/Four Hand';
+    }
+    if (str_contains($s, 'balinese') || str_contains($s, 'bali')) {
+        return 'Balinese';
+    }
+    if (str_contains($s, 'hot stone') || str_contains($s, 'hotstone')) {
+        return 'Hot Stone';
+    }
+    if (str_contains($s, 'foot') || str_contains($s, 'reflexology')) {
+        return 'Foot Reflexology';
+    }
+
+    return 'Others';
+}
+
+/**
+ * @param list<array{branch_id:int,branch_name:string,is_dingg:bool,enable_sale_record:bool}> $branches
+ *
+ * @return array{categories:list<array{name:string,amount:float,pct:float}>,total:float,errors:list<string>}
+ */
+function owner_dash_service_performance(array $branches, string $start, string $end): array
+{
+    $totals = [];
+    $errors = [];
+    foreach ($branches as $branch) {
+        if (empty($branch['is_dingg'])) {
+            continue;
+        }
+        $bid = (int) $branch['branch_id'];
+        $res = owner_dash_fetch_sales_report_for_branch($bid, 'by_service', $start, $end, 'month');
+        if (!$res['ok']) {
+            $errors[] = $branch['branch_name'] . ': ' . (string) ($res['error'] ?? 'failed');
+            continue;
+        }
+        foreach ($res['rows'] as $row) {
+            if (!is_array($row)) {
+                continue;
+            }
+            $map = [];
+            foreach ($row as $k => $v) {
+                $map[strtolower(trim((string) $k))] = $v;
+            }
+            $service = trim((string) ($map['service'] ?? ''));
+            if ($service === '') {
+                continue;
+            }
+            $amount = owner_dash_parse_amount($map['total'] ?? $map['payment'] ?? $map['price'] ?? null);
+            $cat = owner_dash_service_category($service);
+            $totals[$cat] = ($totals[$cat] ?? 0.0) + $amount;
+        }
+    }
+
+    $grand = array_sum($totals);
+    arsort($totals);
+    $categories = [];
+    foreach ($totals as $name => $amount) {
+        $categories[] = [
+            'name' => $name,
+            'amount' => round($amount, 2),
+            'pct' => $grand > 0 ? round(($amount / $grand) * 100, 1) : 0.0,
+        ];
+    }
+
+    return ['categories' => $categories, 'total' => round($grand, 2), 'errors' => $errors];
+}
+
+/**
+ * Leads: Meta-fb / Insta-Fb → Meta Ad; everything else → Google.
+ *
+ * @return array{total:int,meta_ad:int,google:int}
+ */
+function owner_dash_leads_counts(string $start, string $end): array
+{
+    $empty = ['total' => 0, 'meta_ad' => 0, 'google' => 0];
+    $map = leads_meta_leads_column_map();
+    if ($map === null) {
+        return $empty;
+    }
+    $qCreated = leads_ml_qualify_ml($map, ['Created_Datetime', 'created_datetime', 'DateTime']);
+    $qSource = leads_ml_qualify_ml($map, ['sourceName', 'SourceName']);
+    $qCampaign = leads_ml_qualify_ml($map, ['Campaiign', 'Campaign', 'campaign']);
+    if ($qCreated === null) {
+        return $empty;
+    }
+
+    try {
+        $tz = new DateTimeZone('Asia/Kolkata');
+        $utc = new DateTimeZone('UTC');
+        $startDt = new DateTime($start . ' 00:00:00', $tz);
+        $endDt = new DateTime($end . ' 23:59:59', $tz);
+        $startDt->setTimezone($utc);
+        $endDt->setTimezone($utc);
+        $startUtc = $startDt->format('Y-m-d H:i:s');
+        $endUtc = $endDt->format('Y-m-d H:i:s');
+    } catch (Throwable $e) {
+        return $empty;
+    }
+
+    $metaExpr = '0';
+    if ($qSource !== null) {
+        $metaExpr = 'CASE WHEN LOWER(TRIM(IFNULL(' . $qSource . ', \'\'))) IN (\'insta-fb\', \'meta-fb\', \'meta_fb\', \'facebook\', \'instagram\', \'fb\') THEN 1 ELSE 0 END';
+    } elseif ($qCampaign !== null) {
+        $metaExpr = 'CASE WHEN LOWER(TRIM(IFNULL(' . $qCampaign . ', \'\'))) IN (\'insta-fb\', \'meta-fb\') THEN 1 ELSE 0 END';
+    }
+
+    try {
+        $sql = 'SELECT COUNT(*) AS total,
+                       SUM(' . $metaExpr . ') AS meta_ad
+                FROM ' . META_LEADS_TABLE_SQL . ' ml
+                WHERE ' . $qCreated . ' >= :a AND ' . $qCreated . ' <= :b';
+        $st = db()->prepare($sql);
+        $st->execute(['a' => $startUtc, 'b' => $endUtc]);
+        $row = $st->fetch(PDO::FETCH_ASSOC) ?: [];
+        $total = (int) ($row['total'] ?? 0);
+        $meta = (int) ($row['meta_ad'] ?? 0);
+        if ($meta > $total) {
+            $meta = $total;
+        }
+
+        return [
+            'total' => $total,
+            'meta_ad' => $meta,
+            'google' => max(0, $total - $meta),
+        ];
+    } catch (Throwable $e) {
+        error_log('Owner dashboard leads counts: ' . $e->getMessage());
+
+        return $empty;
+    }
+}
+
+$action = trim((string) ($_GET['action'] ?? 'bootstrap'));
+$preset = trim((string) ($_GET['preset'] ?? 'month'));
+$startIn = trim((string) ($_GET['start'] ?? ''));
+$endIn = trim((string) ($_GET['end'] ?? ''));
+$branchId = isset($_GET['branch_id']) ? (int) $_GET['branch_id'] : 0;
+
+$range = owner_dash_resolve_range($preset, $startIn, $endIn);
+if ($range === null) {
+    $range = owner_dash_resolve_range('month', '', '');
+}
+[$start, $end] = $range;
+$prev = owner_dash_previous_range($start, $end);
+$branches = owner_dash_list_branches($branchId > 0 ? $branchId : null);
+
+try {
+    if ($action === 'bootstrap') {
+        echo json_encode([
+            'ok' => true,
+            'today' => owner_dash_today_ymd(),
+            'start' => $start,
+            'end' => $end,
+            'preset' => $preset,
+            'branches' => array_map(static function (array $b): array {
+                return [
+                    'branch_id' => $b['branch_id'],
+                    'branch_name' => $b['branch_name'],
+                ];
+            }, owner_dash_list_branches(null)),
+            'branch_count' => count(owner_dash_list_branches(null)),
+        ], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+
+    if ($action === 'revenue') {
+        $cur = owner_dash_revenue_trend($branches, $start, $end);
+        $prevTotal = 0.0;
+        if ($prev !== null) {
+            $prevData = owner_dash_revenue_trend($branches, $prev[0], $prev[1]);
+            $prevTotal = (float) ($prevData['total'] ?? 0);
+        }
+        echo json_encode([
+            'ok' => true,
+            'start' => $start,
+            'end' => $end,
+            'series' => $cur['series'],
+            'total' => $cur['total'],
+            'previous_total' => $prevTotal,
+            'growth_pct' => owner_dash_pct_change((float) $cur['total'], $prevTotal),
+            'errors' => $cur['errors'],
+        ], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+
+    if ($action === 'unique_customers') {
+        $cur = owner_dash_unique_customers($branches, $start, $end);
+        $prevCount = 0;
+        if ($prev !== null) {
+            $prevData = owner_dash_unique_customers($branches, $prev[0], $prev[1]);
+            $prevCount = (int) ($prevData['unique_customers'] ?? 0);
+        }
+        echo json_encode([
+            'ok' => true,
+            'start' => $start,
+            'end' => $end,
+            'unique_customers' => $cur['unique_customers'],
+            'total_visits' => $cur['total_visits'],
+            'previous_unique_customers' => $prevCount,
+            'growth_pct' => owner_dash_pct_change((float) $cur['unique_customers'], (float) $prevCount),
+            'errors' => $cur['errors'],
+        ], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+
+    if ($action === 'services') {
+        $cur = owner_dash_service_performance($branches, $start, $end);
+        echo json_encode([
+            'ok' => true,
+            'start' => $start,
+            'end' => $end,
+            'categories' => $cur['categories'],
+            'total' => $cur['total'],
+            'errors' => $cur['errors'],
+        ], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+
+    if ($action === 'leads') {
+        $cur = owner_dash_leads_counts($start, $end);
+        $prevCounts = ['total' => 0, 'meta_ad' => 0, 'google' => 0];
+        if ($prev !== null) {
+            $prevCounts = owner_dash_leads_counts($prev[0], $prev[1]);
+        }
+        echo json_encode([
+            'ok' => true,
+            'start' => $start,
+            'end' => $end,
+            'total' => $cur['total'],
+            'meta_ad' => $cur['meta_ad'],
+            'google' => $cur['google'],
+            'previous_total' => $prevCounts['total'],
+            'growth_pct' => owner_dash_pct_change((float) $cur['total'], (float) $prevCounts['total']),
+        ], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+
+    http_response_code(400);
+    echo json_encode(['ok' => false, 'error' => 'Unknown action.'], JSON_UNESCAPED_UNICODE);
+} catch (Throwable $e) {
+    error_log('Owner dashboard API: ' . $e->getMessage());
+    http_response_code(500);
+    echo json_encode(['ok' => false, 'error' => 'Could not load dashboard data.'], JSON_UNESCAPED_UNICODE);
+}

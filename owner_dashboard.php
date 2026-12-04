@@ -1,0 +1,1120 @@
+<?php
+declare(strict_types=1);
+
+require_once __DIR__ . '/bootstrap.php';
+require_login();
+require_owner_dashboard_access();
+
+$pageTitle = 'Dashboard';
+$activeNav = 'owner_dashboard';
+require __DIR__ . '/includes/layout_start.php';
+
+$tzNow = new DateTimeZone('Asia/Kolkata');
+$todayYmd = (new DateTime('now', $tzNow))->format('Y-m-d');
+$monthStart = (new DateTime('now', $tzNow))->modify('first day of this month')->format('Y-m-d');
+$monthEnd = (new DateTime('now', $tzNow))->modify('last day of this month')->format('Y-m-d');
+$selectedLabel = (new DateTime($monthStart, $tzNow))->format('d-m-Y') . ' - ' . (new DateTime($monthEnd, $tzNow))->format('d-m-Y');
+?>
+
+<div class="owner-dash">
+    <header class="owner-dash__header">
+        <div>
+            <h1 class="owner-dash__title">Dashboard</h1>
+            <p class="owner-dash__subtitle">All Branches Overview · Real-time Business Performance</p>
+        </div>
+        <form class="owner-dash__filters" id="owner-dash-filters">
+            <input type="hidden" id="owner-dash-preset" name="preset" value="month">
+            <input type="hidden" id="owner-dash-start" name="start" value="<?= e($monthStart) ?>">
+            <input type="hidden" id="owner-dash-end" name="end" value="<?= e($monthEnd) ?>">
+
+            <div class="owner-date" id="owner-date">
+                <div class="owner-date__presets" role="group" aria-label="Date range mode">
+                    <button type="button" class="owner-date__preset" data-preset="day">Day</button>
+                    <button type="button" class="owner-date__preset" data-preset="week">Week</button>
+                    <button type="button" class="owner-date__preset is-active" data-preset="month">Month</button>
+                    <button type="button" class="owner-date__preset" data-preset="custom">Custom Range</button>
+                </div>
+                <button type="button" class="owner-date__selected" id="owner-date-selected" aria-expanded="false" aria-controls="owner-date-popover">
+                    Selected date: <span id="owner-date-label"><?= e($selectedLabel) ?></span>
+                </button>
+                <div class="owner-date__popover" id="owner-date-popover" hidden>
+                    <div class="owner-date__nav">
+                        <button type="button" class="owner-date__nav-btn" id="owner-cal-prev" aria-label="Previous month">‹</button>
+                        <div class="owner-date__nav-title">
+                            <select id="owner-cal-month" aria-label="Month"></select>
+                            <select id="owner-cal-year" aria-label="Year"></select>
+                        </div>
+                        <button type="button" class="owner-date__nav-btn" id="owner-cal-next" aria-label="Next month">›</button>
+                    </div>
+                    <div class="owner-date__calendars" id="owner-date-calendars"></div>
+                    <div class="owner-date__popover-actions">
+                        <button type="button" class="btn btn--ghost" id="owner-date-cancel">Cancel</button>
+                        <button type="button" class="btn btn--primary" id="owner-date-apply">Apply</button>
+                    </div>
+                </div>
+            </div>
+
+            <label class="owner-dash__field">
+                <span>Branch</span>
+                <select id="owner-dash-branch" name="branch_id">
+                    <option value="0">All Branches</option>
+                </select>
+            </label>
+            <button type="submit" class="btn btn--primary" id="owner-dash-apply">Apply</button>
+        </form>
+    </header>
+
+    <p class="owner-dash__status" id="owner-dash-status" aria-live="polite"></p>
+
+    <section class="owner-dash__metrics" aria-label="Key metrics">
+        <article class="owner-metric owner-section is-loading" data-section="revenue">
+            <div class="owner-section__loader" aria-hidden="false">
+                <div class="owner-dash__spinner" role="status" aria-label="Loading revenue"></div>
+            </div>
+            <div class="owner-section__body" hidden>
+                <p class="owner-metric__label">Total Revenue</p>
+                <p class="owner-metric__value" id="metric-revenue">—</p>
+                <p class="owner-metric__delta" id="metric-revenue-delta"></p>
+            </div>
+        </article>
+        <article class="owner-metric owner-section is-loading" data-section="unique_customers">
+            <div class="owner-section__loader" aria-hidden="false">
+                <div class="owner-dash__spinner" role="status" aria-label="Loading customers"></div>
+            </div>
+            <div class="owner-section__body" hidden>
+                <p class="owner-metric__label">Unique Customers</p>
+                <p class="owner-metric__value" id="metric-customers">—</p>
+                <p class="owner-metric__delta" id="metric-customers-delta"></p>
+            </div>
+        </article>
+        <article class="owner-metric owner-section is-loading" data-section="leads">
+            <div class="owner-section__loader" aria-hidden="false">
+                <div class="owner-dash__spinner" role="status" aria-label="Loading leads"></div>
+            </div>
+            <div class="owner-section__body" hidden>
+                <p class="owner-metric__label">Leads &amp; Inquiries</p>
+                <p class="owner-metric__value" id="metric-leads">—</p>
+                <p class="owner-metric__delta" id="metric-leads-delta"></p>
+            </div>
+        </article>
+        <article class="owner-metric owner-section is-loading" data-section="services">
+            <div class="owner-section__loader" aria-hidden="false">
+                <div class="owner-dash__spinner" role="status" aria-label="Loading services"></div>
+            </div>
+            <div class="owner-section__body" hidden>
+                <p class="owner-metric__label">Service Revenue</p>
+                <p class="owner-metric__value" id="metric-services">—</p>
+                <p class="owner-metric__delta" id="metric-services-note">From by-service report</p>
+            </div>
+        </article>
+    </section>
+
+    <section class="owner-dash__charts">
+        <article class="card owner-chart-card owner-section is-loading" data-section="revenue">
+            <div class="card__head"><span>Revenue Trend</span></div>
+            <div class="owner-section__loader" aria-hidden="false">
+                <div class="owner-dash__spinner" role="status" aria-label="Loading revenue trend"></div>
+                <p>Loading revenue…</p>
+            </div>
+            <div class="card__body owner-section__body" hidden>
+                <div class="owner-chart-wrap">
+                    <canvas id="owner-revenue-chart" height="140"></canvas>
+                </div>
+                <p class="owner-chart-empty" id="owner-revenue-empty" hidden>No revenue data for this range.</p>
+            </div>
+        </article>
+        <article class="card owner-chart-card owner-section is-loading" data-section="services">
+            <div class="card__head"><span>Service Category Performance</span></div>
+            <div class="owner-section__loader" aria-hidden="false">
+                <div class="owner-dash__spinner" role="status" aria-label="Loading services"></div>
+                <p>Loading services…</p>
+            </div>
+            <div class="card__body owner-section__body owner-donut-body" hidden>
+                <div class="owner-donut-wrap">
+                    <canvas id="owner-service-chart" height="200"></canvas>
+                    <div class="owner-donut-center" id="owner-service-center">
+                        <strong id="owner-service-total">—</strong>
+                        <span>Total</span>
+                    </div>
+                </div>
+                <ul class="owner-legend" id="owner-service-legend"></ul>
+                <p class="owner-chart-empty" id="owner-service-empty" hidden>No service sales for this range.</p>
+            </div>
+        </article>
+    </section>
+
+    <section class="owner-dash__bottom">
+        <article class="card owner-leads-card owner-section is-loading" data-section="leads">
+            <div class="card__head"><span>Leads &amp; Inquiries (All Channels)</span></div>
+            <div class="owner-section__loader" aria-hidden="false">
+                <div class="owner-dash__spinner" role="status" aria-label="Loading leads"></div>
+                <p>Loading leads…</p>
+            </div>
+            <div class="card__body owner-section__body" hidden>
+                <div class="owner-leads-total">
+                    <span class="owner-leads-total__count" id="leads-total-big">—</span>
+                    <span class="owner-leads-total__delta" id="leads-total-delta"></span>
+                </div>
+                <div class="owner-leads-sources">
+                    <div class="owner-lead-source">
+                        <span class="owner-lead-source__badge owner-lead-source__badge--meta" aria-hidden="true">M</span>
+                        <div>
+                            <strong>Meta Ad</strong>
+                            <p id="leads-meta-count">—</p>
+                        </div>
+                    </div>
+                    <div class="owner-lead-source">
+                        <span class="owner-lead-source__badge owner-lead-source__badge--google" aria-hidden="true">G</span>
+                        <div>
+                            <strong>Google</strong>
+                            <p id="leads-google-count">—</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </article>
+        <article class="card owner-section is-loading" data-section="unique_customers">
+            <div class="card__head"><span>Unique customers (Dingg visits)</span></div>
+            <div class="owner-section__loader" aria-hidden="false">
+                <div class="owner-dash__spinner" role="status" aria-label="Loading customers"></div>
+                <p>Loading customers…</p>
+            </div>
+            <div class="card__body owner-section__body" hidden>
+                <p class="owner-insight-line">Unique customers in range: <strong id="insight-unique">—</strong></p>
+                <p class="owner-insight-line">Total visits logged: <strong id="insight-visits">—</strong></p>
+                <p class="main__meta" id="owner-partial-errors" style="margin-top:0.75rem"></p>
+            </div>
+        </article>
+    </section>
+</div>
+
+<style>
+.owner-dash {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+.owner-section {
+  position: relative;
+  min-height: 5.5rem;
+}
+.owner-section.card {
+  min-height: 12rem;
+}
+.owner-section__loader {
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.55rem;
+  min-height: 5rem;
+  padding: 1.25rem 0.75rem;
+  color: var(--muted);
+  font-size: 0.88rem;
+}
+.owner-section.is-loading > .owner-section__loader {
+  display: flex;
+}
+.owner-section.is-loading > .owner-section__body {
+  display: none !important;
+}
+.owner-section:not(.is-loading) > .owner-section__loader {
+  display: none !important;
+}
+.owner-dash__spinner {
+  width: 1.75rem;
+  height: 1.75rem;
+  border: 3px solid #d4deea;
+  border-top-color: #244a73;
+  border-radius: 50%;
+  animation: owner-dash-spin 0.75s linear infinite;
+}
+@keyframes owner-dash-spin {
+  to { transform: rotate(360deg); }
+}
+.owner-dash__header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 1rem;
+  align-items: flex-end;
+}
+.owner-dash__title {
+  margin: 0;
+  font-size: 1.55rem;
+  letter-spacing: -0.02em;
+}
+.owner-dash__subtitle {
+  margin: 0.25rem 0 0;
+  color: var(--muted);
+  font-size: 0.95rem;
+}
+.owner-dash__filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: flex-end;
+}
+.owner-dash__field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+.owner-dash__field select {
+  min-width: 9.5rem;
+  padding: 0.45rem 0.6rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--text);
+}
+.owner-date {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  min-width: min(100%, 28rem);
+}
+.owner-date__presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+.owner-date__preset {
+  border: 1px solid var(--border);
+  background: #fff;
+  color: var(--text);
+  border-radius: 8px;
+  padding: 0.4rem 0.75rem;
+  font: inherit;
+  font-size: 0.88rem;
+  cursor: pointer;
+}
+.owner-date__preset.is-active {
+  color: #e67e22;
+  border-color: #f0b27a;
+  background: #fff7f0;
+  font-weight: 600;
+}
+.owner-date__selected {
+  text-align: left;
+  border: 1px solid var(--border);
+  background: #fff;
+  border-radius: 8px;
+  padding: 0.5rem 0.75rem;
+  font: inherit;
+  font-size: 0.9rem;
+  color: var(--text);
+  cursor: pointer;
+}
+.owner-date__selected:hover,
+.owner-date__selected[aria-expanded="true"] {
+  border-color: #f0b27a;
+}
+.owner-date__popover {
+  position: absolute;
+  top: calc(100% + 0.35rem);
+  left: 0;
+  z-index: 40;
+  width: min(36rem, calc(100vw - 2rem));
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: 0 16px 40px rgba(22, 35, 52, 0.16);
+  padding: 0.85rem;
+}
+.owner-date__nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.65rem;
+}
+.owner-date__nav-btn {
+  width: 2rem;
+  height: 2rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #fff;
+  cursor: pointer;
+  font-size: 1.1rem;
+  line-height: 1;
+}
+.owner-date__nav-title {
+  display: flex;
+  gap: 0.4rem;
+}
+.owner-date__nav-title select {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.3rem 0.45rem;
+  background: #fff;
+}
+.owner-date__calendars {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.85rem;
+}
+.owner-cal {
+  min-width: 0;
+}
+.owner-cal__title {
+  margin: 0 0 0.4rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+  text-align: center;
+  color: var(--muted);
+}
+.owner-cal__grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 2px;
+}
+.owner-cal__dow,
+.owner-cal__day {
+  text-align: center;
+  font-size: 0.78rem;
+  padding: 0.35rem 0;
+}
+.owner-cal__dow {
+  color: var(--muted);
+  font-weight: 600;
+}
+.owner-cal__day {
+  border: 0;
+  background: transparent;
+  border-radius: 6px;
+  cursor: pointer;
+  color: var(--text);
+  font: inherit;
+}
+.owner-cal__day:hover:not(:disabled) {
+  background: #fff1e6;
+}
+.owner-cal__day:disabled {
+  color: #c5ccd6;
+  cursor: default;
+}
+.owner-cal__day.is-outside {
+  visibility: hidden;
+}
+.owner-cal__day.is-in-range {
+  background: #ffe4cc;
+  border-radius: 0;
+}
+.owner-cal__day.is-start,
+.owner-cal__day.is-end,
+.owner-cal__day.is-single {
+  background: #e67e22;
+  color: #fff;
+  font-weight: 600;
+  border-radius: 6px;
+}
+.owner-cal__day.is-start.is-in-range {
+  border-radius: 6px 0 0 6px;
+}
+.owner-cal__day.is-end.is-in-range {
+  border-radius: 0 6px 6px 0;
+}
+.owner-date__popover-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+@media (max-width: 720px) {
+  .owner-date__calendars { grid-template-columns: 1fr; }
+  .owner-date__popover { width: min(22rem, calc(100vw - 1.5rem)); }
+}
+.owner-dash__status {
+  margin: 0;
+  min-height: 1.25rem;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+.owner-dash__metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.85rem;
+}
+.owner-metric {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: 1rem 1.1rem;
+}
+.owner-metric__label {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.82rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.owner-metric__value {
+  margin: 0.35rem 0 0;
+  font-size: 1.55rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+.owner-metric__delta {
+  margin: 0.35rem 0 0;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+.owner-metric__delta.is-up { color: #1a7f4b; }
+.owner-metric__delta.is-down { color: #b42318; }
+.owner-dash__charts {
+  display: grid;
+  grid-template-columns: 1.4fr 1fr;
+  gap: 1rem;
+}
+.owner-chart-wrap { position: relative; min-height: 240px; }
+.owner-donut-body {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.75rem;
+  align-items: center;
+}
+.owner-donut-wrap {
+  position: relative;
+  min-height: 220px;
+}
+.owner-donut-center {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  text-align: center;
+}
+.owner-donut-center strong {
+  font-size: 1.05rem;
+  line-height: 1.2;
+}
+.owner-donut-center span {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+.owner-legend {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  font-size: 0.86rem;
+}
+.owner-legend li {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.owner-legend__swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  flex: 0 0 auto;
+}
+.owner-chart-empty {
+  margin: 0.5rem 0 0;
+  color: var(--muted);
+}
+.owner-dash__bottom {
+  display: grid;
+  grid-template-columns: 1.2fr 1fr;
+  gap: 1rem;
+}
+.owner-leads-total {
+  display: flex;
+  align-items: baseline;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+.owner-leads-total__count {
+  font-size: 2rem;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+}
+.owner-leads-total__delta { color: var(--muted); font-size: 0.9rem; }
+.owner-leads-total__delta.is-up { color: #1a7f4b; }
+.owner-leads-total__delta.is-down { color: #b42318; }
+.owner-leads-sources {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.75rem;
+}
+.owner-lead-source {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: #f8fafc;
+}
+.owner-lead-source p {
+  margin: 0.15rem 0 0;
+  font-size: 1.15rem;
+  font-weight: 700;
+}
+.owner-lead-source__badge {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  color: #fff;
+}
+.owner-lead-source__badge--meta { background: #1877f2; }
+.owner-lead-source__badge--google { background: #ea4335; }
+.owner-insight-line { margin: 0 0 0.45rem; }
+@media (max-width: 1100px) {
+  .owner-dash__metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .owner-dash__charts,
+  .owner-dash__bottom,
+  .owner-donut-body { grid-template-columns: 1fr; }
+}
+@media (max-width: 640px) {
+  .owner-dash__metrics { grid-template-columns: 1fr; }
+  .owner-leads-sources { grid-template-columns: 1fr; }
+}
+</style>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script>
+(function () {
+  var form = document.getElementById('owner-dash-filters');
+  var presetEl = document.getElementById('owner-dash-preset');
+  var startEl = document.getElementById('owner-dash-start');
+  var endEl = document.getElementById('owner-dash-end');
+  var branchEl = document.getElementById('owner-dash-branch');
+  var statusEl = document.getElementById('owner-dash-status');
+  var applyBtn = document.getElementById('owner-dash-apply');
+  var selectedBtn = document.getElementById('owner-date-selected');
+  var selectedLabel = document.getElementById('owner-date-label');
+  var popover = document.getElementById('owner-date-popover');
+  var calendarsEl = document.getElementById('owner-date-calendars');
+  var monthSel = document.getElementById('owner-cal-month');
+  var yearSel = document.getElementById('owner-cal-year');
+  var MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  var DOW = ['Mo','Tu','We','Th','Fr','Sa','Su'];
+  var revenueChart = null;
+  var serviceChart = null;
+  var SERVICE_COLORS = ['#244a73', '#3d7ea6', '#5b9bd5', '#7eb6d9', '#a8cfe5', '#c9dce8', '#6b7280', '#94a3b8'];
+  var pending = 0;
+  var errorNotes = [];
+  var viewYear = Number(startEl.value.slice(0, 4));
+  var viewMonth = Number(startEl.value.slice(5, 7)) - 1;
+  var draftStart = startEl.value;
+  var draftEnd = endEl.value;
+  var picking = null;
+
+  function pad(n) { return n < 10 ? '0' + n : String(n); }
+  function toYmd(d) {
+    return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+  }
+  function parseYmd(s) {
+    var p = String(s || '').split('-');
+    if (p.length !== 3) return null;
+    return new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2]));
+  }
+  function fmtDisplay(ymd) {
+    var d = parseYmd(ymd);
+    if (!d) return ymd;
+    return pad(d.getDate()) + '-' + pad(d.getMonth() + 1) + '-' + d.getFullYear();
+  }
+  function rangeLabel(a, b) {
+    return fmtDisplay(a) + ' - ' + fmtDisplay(b);
+  }
+  function startOfWeek(d) {
+    var x = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+    var dow = (x.getDay() + 6) % 7; // Mon=0
+    x.setDate(x.getDate() - dow);
+    return x;
+  }
+  function endOfWeek(d) {
+    var x = startOfWeek(d);
+    x.setDate(x.getDate() + 6);
+    return x;
+  }
+  function startOfMonth(d) {
+    return new Date(d.getFullYear(), d.getMonth(), 1);
+  }
+  function endOfMonth(d) {
+    return new Date(d.getFullYear(), d.getMonth() + 1, 0);
+  }
+  function resolveRangeForPreset(preset, anchorYmd) {
+    var d = parseYmd(anchorYmd) || new Date();
+    if (preset === 'day') {
+      var day = toYmd(d);
+      return [day, day];
+    }
+    if (preset === 'week') {
+      return [toYmd(startOfWeek(d)), toYmd(endOfWeek(d))];
+    }
+    if (preset === 'month') {
+      return [toYmd(startOfMonth(d)), toYmd(endOfMonth(d))];
+    }
+    return [draftStart, draftEnd];
+  }
+
+  function money(n) {
+    var v = Number(n || 0);
+    if (!isFinite(v)) v = 0;
+    if (v >= 10000000) return '₹' + (v / 10000000).toFixed(2) + ' Cr';
+    if (v >= 100000) return '₹' + (v / 100000).toFixed(2) + ' L';
+    return '₹' + v.toLocaleString('en-IN', { maximumFractionDigits: 0 });
+  }
+
+  function intFmt(n) {
+    return Number(n || 0).toLocaleString('en-IN');
+  }
+
+  function setDelta(el, pct) {
+    if (!el) return;
+    if (pct === null || pct === undefined || pct === '') {
+      el.textContent = '';
+      el.className = 'owner-metric__delta';
+      return;
+    }
+    var n = Number(pct);
+    var sign = n > 0 ? '+' : '';
+    el.textContent = sign + n.toFixed(1) + '% vs prior period';
+    el.className = 'owner-metric__delta ' + (n > 0 ? 'is-up' : (n < 0 ? 'is-down' : ''));
+  }
+
+  function syncPresetButtons() {
+    document.querySelectorAll('.owner-date__preset').forEach(function (btn) {
+      btn.classList.toggle('is-active', btn.getAttribute('data-preset') === presetEl.value);
+    });
+  }
+
+  function updateSelectedLabel() {
+    selectedLabel.textContent = rangeLabel(startEl.value, endEl.value);
+  }
+
+  function fillMonthYearSelects() {
+    monthSel.innerHTML = '';
+    MONTHS.forEach(function (name, idx) {
+      var opt = document.createElement('option');
+      opt.value = String(idx);
+      opt.textContent = name;
+      if (idx === viewMonth) opt.selected = true;
+      monthSel.appendChild(opt);
+    });
+    yearSel.innerHTML = '';
+    var yNow = new Date().getFullYear();
+    for (var y = yNow - 5; y <= yNow + 1; y++) {
+      var optY = document.createElement('option');
+      optY.value = String(y);
+      optY.textContent = String(y);
+      if (y === viewYear) optY.selected = true;
+      yearSel.appendChild(optY);
+    }
+  }
+
+  function buildMonthGrid(year, month) {
+    var wrap = document.createElement('div');
+    wrap.className = 'owner-cal';
+    var title = document.createElement('p');
+    title.className = 'owner-cal__title';
+    title.textContent = MONTHS[month] + ' ' + year;
+    wrap.appendChild(title);
+    var grid = document.createElement('div');
+    grid.className = 'owner-cal__grid';
+    DOW.forEach(function (d) {
+      var cell = document.createElement('div');
+      cell.className = 'owner-cal__dow';
+      cell.textContent = d;
+      grid.appendChild(cell);
+    });
+    var first = new Date(year, month, 1);
+    var startPad = (first.getDay() + 6) % 7;
+    var daysInMonth = new Date(year, month + 1, 0).getDate();
+    var totalCells = Math.ceil((startPad + daysInMonth) / 7) * 7;
+    for (var i = 0; i < totalCells; i++) {
+      var dayNum = i - startPad + 1;
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'owner-cal__day';
+      if (dayNum < 1 || dayNum > daysInMonth) {
+        btn.classList.add('is-outside');
+        btn.disabled = true;
+        btn.textContent = '';
+      } else {
+        var ymd = year + '-' + pad(month + 1) + '-' + pad(dayNum);
+        btn.textContent = String(dayNum);
+        btn.setAttribute('data-ymd', ymd);
+        var inRange = draftStart && draftEnd && ymd >= draftStart && ymd <= draftEnd;
+        if (inRange) btn.classList.add('is-in-range');
+        if (ymd === draftStart && ymd === draftEnd) btn.classList.add('is-single');
+        else {
+          if (ymd === draftStart) btn.classList.add('is-start');
+          if (ymd === draftEnd) btn.classList.add('is-end');
+        }
+        btn.addEventListener('click', function () {
+          onPickDay(this.getAttribute('data-ymd'));
+        });
+      }
+      grid.appendChild(btn);
+    }
+    wrap.appendChild(grid);
+    return wrap;
+  }
+
+  function renderCalendars() {
+    calendarsEl.innerHTML = '';
+    var dual = presetEl.value === 'custom';
+    calendarsEl.appendChild(buildMonthGrid(viewYear, viewMonth));
+    if (dual) {
+      var next = new Date(viewYear, viewMonth + 1, 1);
+      calendarsEl.appendChild(buildMonthGrid(next.getFullYear(), next.getMonth()));
+    }
+  }
+
+  function onPickDay(ymd) {
+    var preset = presetEl.value;
+    if (preset === 'day') {
+      draftStart = ymd;
+      draftEnd = ymd;
+    } else if (preset === 'week') {
+      var range = resolveRangeForPreset('week', ymd);
+      draftStart = range[0];
+      draftEnd = range[1];
+    } else if (preset === 'month') {
+      var mRange = resolveRangeForPreset('month', ymd);
+      draftStart = mRange[0];
+      draftEnd = mRange[1];
+    } else {
+      if (!picking || !draftStart || (draftStart && draftEnd && picking === 'done')) {
+        draftStart = ymd;
+        draftEnd = ymd;
+        picking = 'end';
+      } else {
+        if (ymd < draftStart) {
+          draftEnd = draftStart;
+          draftStart = ymd;
+        } else {
+          draftEnd = ymd;
+        }
+        picking = 'done';
+      }
+    }
+    renderCalendars();
+  }
+
+  function openPopover() {
+    draftStart = startEl.value;
+    draftEnd = endEl.value;
+    picking = null;
+    var d = parseYmd(draftStart) || new Date();
+    viewYear = d.getFullYear();
+    viewMonth = d.getMonth();
+    fillMonthYearSelects();
+    renderCalendars();
+    popover.hidden = false;
+    selectedBtn.setAttribute('aria-expanded', 'true');
+  }
+
+  function closePopover() {
+    popover.hidden = true;
+    selectedBtn.setAttribute('aria-expanded', 'false');
+  }
+
+  function commitDraft(andRefresh) {
+    startEl.value = draftStart;
+    endEl.value = draftEnd;
+    updateSelectedLabel();
+    closePopover();
+    if (andRefresh) refreshAll();
+  }
+
+  function queryParams() {
+    var q = new URLSearchParams();
+    q.set('preset', presetEl.value || 'month');
+    q.set('start', startEl.value || '');
+    q.set('end', endEl.value || '');
+    var bid = branchEl.value || '0';
+    if (bid !== '0') q.set('branch_id', bid);
+    return q;
+  }
+
+  function apiUrl(action) {
+    var q = queryParams();
+    q.set('action', action);
+    return 'owner_dashboard_api.php?' + q.toString();
+  }
+
+  function setSectionLoading(section, isLoading) {
+    document.querySelectorAll('.owner-section[data-section="' + section + '"]').forEach(function (el) {
+      el.classList.toggle('is-loading', isLoading);
+      var loader = el.querySelector('.owner-section__loader');
+      var body = el.querySelector('.owner-section__body');
+      if (loader) loader.setAttribute('aria-hidden', isLoading ? 'false' : 'true');
+      if (body) body.hidden = isLoading;
+    });
+  }
+
+  function beginLoad(section) {
+    pending += 1;
+    if (section) setSectionLoading(section, true);
+    if (applyBtn) applyBtn.disabled = true;
+    statusEl.textContent = 'Loading dashboard data…';
+  }
+
+  function endLoad(section) {
+    pending = Math.max(0, pending - 1);
+    if (section) setSectionLoading(section, false);
+    if (pending === 0) {
+      if (applyBtn) applyBtn.disabled = false;
+      statusEl.textContent = errorNotes.length
+        ? 'Loaded with some branch warnings.'
+        : 'Updated for selected range.';
+      var errEl = document.getElementById('owner-partial-errors');
+      if (errEl) {
+        errEl.textContent = errorNotes.length ? ('Warnings: ' + errorNotes.slice(0, 4).join(' · ')) : '';
+      }
+    }
+  }
+
+  function collectErrors(payload) {
+    if (!payload || !Array.isArray(payload.errors)) return;
+    payload.errors.forEach(function (e) {
+      if (e && errorNotes.indexOf(e) === -1) errorNotes.push(String(e));
+    });
+  }
+
+  function renderRevenue(payload) {
+    var series = (payload && payload.series) || [];
+    var labels = series.map(function (r) { return r.date; });
+    var values = series.map(function (r) { return Number(r.revenue || 0); });
+    document.getElementById('metric-revenue').textContent = money(payload.total || 0);
+    setDelta(document.getElementById('metric-revenue-delta'), payload.growth_pct);
+    var empty = document.getElementById('owner-revenue-empty');
+    empty.hidden = values.some(function (v) { return v > 0; });
+    var ctx = document.getElementById('owner-revenue-chart');
+    if (revenueChart) revenueChart.destroy();
+    revenueChart = new Chart(ctx, {
+      type: 'line',
+      data: {
+        labels: labels,
+        datasets: [{
+          label: 'Revenue',
+          data: values,
+          borderColor: '#244a73',
+          backgroundColor: 'rgba(36,74,115,0.12)',
+          fill: true,
+          tension: 0.3,
+          pointRadius: 2,
+          borderWidth: 2
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: { legend: { display: false } },
+        scales: {
+          x: {
+            ticks: {
+              maxRotation: 0,
+              autoSkip: true,
+              maxTicksLimit: 8,
+              callback: function (val, idx) {
+                var d = labels[idx] || '';
+                return d.length >= 10 ? d.slice(8, 10) + ' ' + MONTHS[Number(d.slice(5, 7)) - 1] : d;
+              }
+            }
+          },
+          y: {
+            ticks: {
+              callback: function (v) { return money(v); }
+            }
+          }
+        }
+      }
+    });
+  }
+
+  function renderServices(payload) {
+    var cats = (payload && payload.categories) || [];
+    document.getElementById('metric-services').textContent = money(payload.total || 0);
+    var legend = document.getElementById('owner-service-legend');
+    var empty = document.getElementById('owner-service-empty');
+    legend.innerHTML = '';
+    document.getElementById('owner-service-total').textContent = money(payload.total || 0);
+    empty.hidden = cats.length > 0;
+    var labels = cats.map(function (c) { return c.name; });
+    var values = cats.map(function (c) { return Number(c.amount || 0); });
+    var colors = labels.map(function (_, i) { return SERVICE_COLORS[i % SERVICE_COLORS.length]; });
+    cats.forEach(function (c, i) {
+      var li = document.createElement('li');
+      li.innerHTML = '<span class="owner-legend__swatch" style="background:' + colors[i] + '"></span>' +
+        '<span>' + c.name + ' · ' + (c.pct || 0) + '% · ' + money(c.amount || 0) + '</span>';
+      legend.appendChild(li);
+    });
+    var ctx = document.getElementById('owner-service-chart');
+    if (serviceChart) serviceChart.destroy();
+    serviceChart = new Chart(ctx, {
+      type: 'doughnut',
+      data: {
+        labels: labels,
+        datasets: [{
+          data: values,
+          backgroundColor: colors,
+          borderWidth: 0
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        cutout: '68%',
+        plugins: { legend: { display: false } }
+      }
+    });
+  }
+
+  function renderCustomers(payload) {
+    document.getElementById('metric-customers').textContent = intFmt(payload.unique_customers || 0);
+    setDelta(document.getElementById('metric-customers-delta'), payload.growth_pct);
+    document.getElementById('insight-unique').textContent = intFmt(payload.unique_customers || 0);
+    document.getElementById('insight-visits').textContent = intFmt(payload.total_visits || 0);
+  }
+
+  function renderLeads(payload) {
+    document.getElementById('metric-leads').textContent = intFmt(payload.total || 0);
+    setDelta(document.getElementById('metric-leads-delta'), payload.growth_pct);
+    document.getElementById('leads-total-big').textContent = intFmt(payload.total || 0);
+    var delta = document.getElementById('leads-total-delta');
+    setDelta(delta, payload.growth_pct);
+    delta.className = delta.className.replace('owner-metric__delta', 'owner-leads-total__delta');
+    document.getElementById('leads-meta-count').textContent = intFmt(payload.meta_ad || 0);
+    document.getElementById('leads-google-count').textContent = intFmt(payload.google || 0);
+  }
+
+  function loadSection(action, handler) {
+    beginLoad(action);
+    fetch(apiUrl(action), { credentials: 'same-origin' })
+      .then(function (r) { return r.json(); })
+      .then(function (json) {
+        if (!json || !json.ok) {
+          throw new Error((json && json.error) || 'Request failed');
+        }
+        collectErrors(json);
+        handler(json);
+      })
+      .catch(function (err) {
+        errorNotes.push(action + ': ' + (err && err.message ? err.message : 'failed'));
+      })
+      .finally(function () {
+        endLoad(action);
+      });
+  }
+
+  function refreshAll() {
+    errorNotes = [];
+    ['revenue', 'unique_customers', 'leads', 'services'].forEach(function (section) {
+      setSectionLoading(section, true);
+    });
+    loadSection('leads', renderLeads);
+    loadSection('revenue', renderRevenue);
+    loadSection('unique_customers', renderCustomers);
+    loadSection('services', renderServices);
+  }
+
+  function loadBootstrap() {
+    fetch(apiUrl('bootstrap'), { credentials: 'same-origin' })
+      .then(function (r) { return r.json(); })
+      .then(function (json) {
+        if (!json || !json.ok) return;
+        var branches = json.branches || [];
+        var current = branchEl.value;
+        branchEl.innerHTML = '<option value="0">All Branches (' + (json.branch_count || branches.length) + ')</option>';
+        branches.forEach(function (b) {
+          var opt = document.createElement('option');
+          opt.value = String(b.branch_id);
+          opt.textContent = b.branch_name;
+          branchEl.appendChild(opt);
+        });
+        if (current) branchEl.value = current;
+        var allOpt = branchEl.querySelector('option[value="0"]');
+        if (allOpt) allOpt.textContent = 'All Branches (' + (json.branch_count || branches.length) + ')';
+      })
+      .finally(refreshAll);
+  }
+
+  document.querySelectorAll('.owner-date__preset').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var preset = btn.getAttribute('data-preset') || 'month';
+      presetEl.value = preset;
+      syncPresetButtons();
+      var anchor = startEl.value || toYmd(new Date());
+      if (preset !== 'custom') {
+        var range = resolveRangeForPreset(preset, anchor);
+        draftStart = range[0];
+        draftEnd = range[1];
+        startEl.value = draftStart;
+        endEl.value = draftEnd;
+        updateSelectedLabel();
+        refreshAll();
+      } else {
+        picking = null;
+        openPopover();
+      }
+    });
+  });
+
+  selectedBtn.addEventListener('click', function () {
+    if (popover.hidden) openPopover();
+    else closePopover();
+  });
+  document.getElementById('owner-date-cancel').addEventListener('click', closePopover);
+  document.getElementById('owner-date-apply').addEventListener('click', function () {
+    commitDraft(true);
+  });
+  document.getElementById('owner-cal-prev').addEventListener('click', function () {
+    var d = new Date(viewYear, viewMonth - 1, 1);
+    viewYear = d.getFullYear();
+    viewMonth = d.getMonth();
+    fillMonthYearSelects();
+    renderCalendars();
+  });
+  document.getElementById('owner-cal-next').addEventListener('click', function () {
+    var d = new Date(viewYear, viewMonth + 1, 1);
+    viewYear = d.getFullYear();
+    viewMonth = d.getMonth();
+    fillMonthYearSelects();
+    renderCalendars();
+  });
+  monthSel.addEventListener('change', function () {
+    viewMonth = Number(monthSel.value);
+    renderCalendars();
+  });
+  yearSel.addEventListener('change', function () {
+    viewYear = Number(yearSel.value);
+    renderCalendars();
+  });
+  document.addEventListener('click', function (e) {
+    var root = document.getElementById('owner-date');
+    if (!popover.hidden && root && !root.contains(e.target)) closePopover();
+  });
+
+  form.addEventListener('submit', function (e) {
+    e.preventDefault();
+    refreshAll();
+  });
+
+  syncPresetButtons();
+  updateSelectedLabel();
+  loadBootstrap();
+})();
+</script>
+
+<?php require __DIR__ . '/includes/layout_end.php'; ?>

@@ -66,7 +66,7 @@ $selectedLabel = (new DateTime($monthStart, $tzNow))->format('d-m-Y') . ' - ' . 
 
     <p class="owner-dash__status" id="owner-dash-status" aria-live="polite"></p>
 
-    <section class="owner-dash__metrics" aria-label="Key metrics">
+    <section class="owner-dash__metrics owner-dash__collapsible" aria-label="Key metrics">
         <article class="owner-metric owner-section is-loading" data-section="revenue">
             <div class="owner-section__loader" aria-hidden="false">
                 <div class="owner-dash__spinner" role="status" aria-label="Loading revenue"></div>
@@ -109,7 +109,7 @@ $selectedLabel = (new DateTime($monthStart, $tzNow))->format('d-m-Y') . ' - ' . 
         </article>
     </section>
 
-    <section class="owner-dash__charts">
+    <section class="owner-dash__charts owner-dash__collapsible">
         <article class="card owner-chart-card owner-section is-loading" data-section="revenue">
             <div class="card__head"><span>Revenue Trend</span></div>
             <div class="owner-section__loader" aria-hidden="false">
@@ -144,38 +144,78 @@ $selectedLabel = (new DateTime($monthStart, $tzNow))->format('d-m-Y') . ' - ' . 
     </section>
 
     <section class="owner-dash__bottom">
-        <article class="card owner-leads-card owner-section is-loading" data-section="leads">
-            <div class="card__head"><span>Leads &amp; Inquiries (All Channels)</span></div>
+        <article class="card owner-leads-card owner-section is-loading" data-section="leads" id="owner-leads-card">
+            <div class="card__head owner-leads-card__head">
+                <span id="owner-leads-card-title">Leads &amp; Inquiries (All Channels)</span>
+                <button type="button" class="btn btn--ghost owner-meta-summary__close" id="owner-meta-summary-close" hidden>← Back to dashboard</button>
+            </div>
             <div class="owner-section__loader" aria-hidden="false">
                 <div class="owner-dash__spinner" role="status" aria-label="Loading leads"></div>
                 <p>Loading leads…</p>
             </div>
             <div class="card__body owner-section__body" hidden>
-                <div class="owner-leads-total">
-                    <span class="owner-leads-total__count" id="leads-total-big">—</span>
-                    <span class="owner-leads-total__delta" id="leads-total-delta"></span>
-                </div>
-                <div class="owner-leads-sources">
-                    <div class="owner-lead-source">
-                        <span class="owner-lead-source__badge owner-lead-source__badge--meta" aria-hidden="true">M</span>
-                        <div>
-                            <strong>Meta Ad <span class="owner-lead-source__hint">(Insta-Fb)</span></strong>
-                            <p id="leads-meta-count">—</p>
-                            <p class="owner-lead-source__converted">Converted: <span id="leads-meta-converted">—</span></p>
+                <div class="owner-leads-overview" id="owner-leads-overview">
+                    <div class="owner-leads-total">
+                        <span class="owner-leads-total__count" id="leads-total-big">—</span>
+                        <span class="owner-leads-total__delta" id="leads-total-delta"></span>
+                    </div>
+                    <div class="owner-leads-sources">
+                        <button type="button" class="owner-lead-source owner-lead-source--clickable" id="owner-meta-ad-open" title="View Meta Ad branch wise summary">
+                            <span class="owner-lead-source__logo owner-lead-source__logo--meta" title="Meta">
+                                <img src="assets/images/logo-meta.svg" alt="Meta" width="28" height="28">
+                            </span>
+                            <div>
+                                <strong>Meta Ad</strong>
+                                <p id="leads-meta-count">—</p>
+                                <p class="owner-lead-source__converted">Converted: <span id="leads-meta-converted">—</span></p>
+                            </div>
+                        </button>
+                        <div class="owner-lead-source">
+                            <span class="owner-lead-source__logo owner-lead-source__logo--google" title="Google">
+                                <img src="assets/images/logo-google.svg" alt="Google" width="28" height="28">
+                            </span>
+                            <div>
+                                <strong>Google <span class="owner-lead-source__hint">(Organic)</span></strong>
+                                <p id="leads-google-count">—</p>
+                                <p class="owner-lead-source__converted">Converted: <span id="leads-google-converted">—</span></p>
+                            </div>
                         </div>
                     </div>
-                    <div class="owner-lead-source">
-                        <span class="owner-lead-source__badge owner-lead-source__badge--google" aria-hidden="true">G</span>
-                        <div>
-                            <strong>Google <span class="owner-lead-source__hint">(Organic)</span></strong>
-                            <p id="leads-google-count">—</p>
-                            <p class="owner-lead-source__converted">Converted: <span id="leads-google-converted">—</span></p>
-                        </div>
+                </div>
+                <div class="owner-meta-summary" id="owner-meta-summary" hidden>
+                    <p class="owner-meta-summary__subtitle" id="owner-meta-summary-subtitle">Meta Ad branch wise summary</p>
+                    <div class="owner-meta-summary__loader" id="owner-meta-summary-loader" hidden>
+                        <div class="owner-dash__spinner" role="status" aria-label="Loading Meta Ad summary"></div>
+                        <p>Loading Meta Ad Conversion summary…</p>
+                    </div>
+                    <p class="owner-meta-summary__empty" id="owner-meta-summary-empty" hidden>No Insta-Fb leads for this range.</p>
+                    <div class="table-wrap" id="owner-meta-summary-table-wrap" hidden>
+                        <table class="data leads-summary-table" id="owner-meta-summary-table">
+                            <thead>
+                                <tr>
+                                    <th scope="col">Location</th>
+                                    <th scope="col">Leads count</th>
+                                    <th scope="col">Converted</th>
+                                    <th scope="col">Amount (converted) Rs.</th>
+                                    <th scope="col" id="owner-meta-spent-head">Amount spent Rs.</th>
+                                </tr>
+                            </thead>
+                            <tbody id="owner-meta-summary-body"></tbody>
+                            <tfoot>
+                                <tr class="leads-summary-table__total-row">
+                                    <th class="leads-summary-table__total-label" scope="row">Totals</th>
+                                    <td id="owner-meta-tot-count">0</td>
+                                    <td id="owner-meta-tot-converted">0</td>
+                                    <td id="owner-meta-tot-amount">0</td>
+                                    <td id="owner-meta-tot-spent">0</td>
+                                </tr>
+                            </tfoot>
+                        </table>
                     </div>
                 </div>
             </div>
         </article>
-        <article class="card owner-section is-loading" data-section="unique_customers">
+        <article class="card owner-section is-loading owner-dash__collapsible" data-section="unique_customers">
             <div class="card__head"><span>Unique customers (Dingg visits)</span></div>
             <div class="owner-section__loader" aria-hidden="false">
                 <div class="owner-dash__spinner" role="status" aria-label="Loading customers"></div>
@@ -551,6 +591,21 @@ $selectedLabel = (new DateTime($monthStart, $tzNow))->format('d-m-Y') . ' - ' . 
   grid-template-columns: 1fr 1fr;
   gap: 0.75rem;
 }
+.owner-dash.is-meta-drilldown .owner-dash__collapsible {
+  display: none !important;
+}
+.owner-dash.is-meta-drilldown .owner-dash__bottom {
+  grid-template-columns: 1fr;
+}
+.owner-dash.is-meta-drilldown #owner-leads-overview {
+  display: none;
+}
+.owner-leads-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
 .owner-lead-source {
   display: flex;
   gap: 0.75rem;
@@ -559,6 +614,46 @@ $selectedLabel = (new DateTime($monthStart, $tzNow))->format('d-m-Y') . ' - ' . 
   border: 1px solid var(--border);
   border-radius: 10px;
   background: #f8fafc;
+}
+.owner-lead-source--clickable {
+  width: 100%;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+.owner-lead-source--clickable:hover {
+  border-color: #93c5fd;
+  background: #eff6ff;
+}
+.owner-meta-summary__subtitle {
+  margin: 0 0 0.75rem;
+  color: var(--muted);
+  font-size: 0.92rem;
+}
+.owner-meta-summary__loader {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.55rem;
+  min-height: 8rem;
+  color: var(--muted);
+}
+.owner-meta-summary__loader[hidden],
+.owner-meta-summary__empty[hidden],
+#owner-meta-summary-table-wrap[hidden],
+#owner-meta-summary[hidden],
+.owner-meta-summary__close[hidden] {
+  display: none !important;
+}
+.owner-meta-summary .leads-summary-table th,
+.owner-meta-summary .leads-summary-table td {
+  text-align: right;
+}
+.owner-meta-summary .leads-summary-table th:first-child,
+.owner-meta-summary .leads-summary-table td:first-child {
+  text-align: left;
 }
 .owner-lead-source p {
   margin: 0.15rem 0 0;
@@ -575,18 +670,30 @@ $selectedLabel = (new DateTime($monthStart, $tzNow))->format('d-m-Y') . ' - ' . 
   font-weight: 500 !important;
   color: var(--muted);
 }
-.owner-lead-source__badge {
-  width: 36px;
-  height: 36px;
+.owner-lead-source__logo {
+  width: 40px;
+  height: 40px;
   border-radius: 10px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-weight: 700;
-  color: #fff;
+  flex: 0 0 auto;
+  background: #fff;
+  border: 1px solid var(--border);
 }
-.owner-lead-source__badge--meta { background: #1877f2; }
-.owner-lead-source__badge--google { background: #ea4335; }
+.owner-lead-source__logo img {
+  display: block;
+  width: 28px;
+  height: 28px;
+  object-fit: contain;
+}
+.owner-lead-source__logo--meta {
+  background: #f0f6ff;
+  border-color: #c9ddff;
+}
+.owner-lead-source__logo--google {
+  background: #fff;
+}
 .owner-insight-line { margin: 0 0 0.45rem; }
 @media (max-width: 1100px) {
   .owner-dash__metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -1038,6 +1145,150 @@ $selectedLabel = (new DateTime($monthStart, $tzNow))->format('d-m-Y') . ' - ' . 
     document.getElementById('leads-google-converted').textContent = intFmt(payload.google_converted || 0);
   }
 
+  var dashRoot = document.querySelector('.owner-dash');
+  var metaSummaryEl = document.getElementById('owner-meta-summary');
+  var metaSummaryLoader = document.getElementById('owner-meta-summary-loader');
+  var metaSummaryEmpty = document.getElementById('owner-meta-summary-empty');
+  var metaSummaryWrap = document.getElementById('owner-meta-summary-table-wrap');
+  var metaSummaryBody = document.getElementById('owner-meta-summary-body');
+  var metaCloseBtn = document.getElementById('owner-meta-summary-close');
+  var metaCardTitle = document.getElementById('owner-leads-card-title');
+  var metaSpentHead = document.getElementById('owner-meta-spent-head');
+  var metaTotSpent = document.getElementById('owner-meta-tot-spent');
+  var metaCacheKey = '';
+  var metaCachePayload = null;
+  var metaSummaryLoading = false;
+
+  function currentMetaCacheKey() {
+    return ['spendv2', presetEl.value, startEl.value, endEl.value, branchEl.value || '0'].join('|');
+  }
+
+  function setMetaDrilldown(open) {
+    if (!dashRoot) return;
+    dashRoot.classList.toggle('is-meta-drilldown', open);
+    if (metaSummaryEl) metaSummaryEl.hidden = !open;
+    if (metaCloseBtn) metaCloseBtn.hidden = !open;
+    if (metaCardTitle) {
+      metaCardTitle.textContent = open
+        ? 'Meta Ad branch wise summary'
+        : 'Leads & Inquiries (All Channels)';
+    }
+  }
+
+  function renderMetaSummary(payload) {
+    var rows = (payload && payload.rows) || [];
+    var totals = (payload && payload.totals) || {};
+    var showSpent = !!(payload && payload.show_amount_spent);
+    if (metaSpentHead) metaSpentHead.hidden = false;
+    if (metaTotSpent) metaTotSpent.hidden = false;
+    metaSummaryBody.innerHTML = '';
+    rows.forEach(function (row) {
+      var tr = document.createElement('tr');
+      // Prefer server-formatted amount_spent; fall back to raw so zeros still show.
+      var spentVal = '—';
+      if (showSpent) {
+        if (row.amount_spent != null && String(row.amount_spent) !== '') {
+          spentVal = String(row.amount_spent);
+        } else if (row.amount_spent_raw != null) {
+          spentVal = String(row.amount_spent_raw);
+        } else {
+          spentVal = '0';
+        }
+      }
+      var cells = [
+        row.location || '—',
+        intFmt(row.count || 0),
+        intFmt(row.converted || 0),
+        String(row.amount_converted != null ? row.amount_converted : '0'),
+        spentVal
+      ];
+      cells.forEach(function (val, idx) {
+        var td = document.createElement('td');
+        td.textContent = val;
+        if (idx === 0) td.className = 'leads-summary-table__location';
+        if (idx === 4) td.className = 'leads-summary-table__amt';
+        tr.appendChild(td);
+      });
+      metaSummaryBody.appendChild(tr);
+    });
+    document.getElementById('owner-meta-tot-count').textContent = intFmt(totals.count || 0);
+    document.getElementById('owner-meta-tot-converted').textContent = intFmt(totals.converted || 0);
+    document.getElementById('owner-meta-tot-amount').textContent = String(totals.amount_converted != null ? totals.amount_converted : '0');
+    if (metaTotSpent) {
+      metaTotSpent.textContent = showSpent
+        ? String(totals.amount_spent != null && String(totals.amount_spent) !== '' ? totals.amount_spent : '0')
+        : '—';
+    }
+    metaSummaryEmpty.hidden = rows.length > 0;
+    metaSummaryWrap.hidden = rows.length === 0;
+    var sub = document.getElementById('owner-meta-summary-subtitle');
+    if (sub) {
+      var note = '';
+      var spendMonth = payload && payload.spend_month ? String(payload.spend_month) : '';
+      if (spendMonth) {
+        note += ' · spend ' + spendMonth;
+      }
+      if (!showSpent) {
+        note += payload && payload.error ? (' · ' + payload.error) : ' · Amount spent unavailable';
+      } else if (payload && payload.error) {
+        note += ' · ' + payload.error;
+      }
+      sub.textContent = 'Insta-Fb · ' + rangeLabel(startEl.value, endEl.value) + note;
+    }
+  }
+
+  function openMetaSummary(forceReload) {
+    setMetaDrilldown(true);
+    var key = currentMetaCacheKey();
+    // Never reuse a cache entry that failed to load Amount spent — Meta token
+    // may have been refreshed on leads.php / Meta Config since then.
+    var cacheOk = !forceReload
+      && metaCachePayload
+      && metaCacheKey === key
+      && !!metaCachePayload.show_amount_spent;
+    if (cacheOk) {
+      metaSummaryLoader.hidden = true;
+      renderMetaSummary(metaCachePayload);
+      return;
+    }
+    metaSummaryLoading = true;
+    metaSummaryLoader.hidden = false;
+    metaSummaryEmpty.hidden = true;
+    metaSummaryWrap.hidden = true;
+    fetch(apiUrl('meta_summary'), { credentials: 'same-origin' })
+      .then(function (r) { return r.json(); })
+      .then(function (json) {
+        if (!json || !json.ok) {
+          throw new Error((json && json.error) || 'Could not load Meta Ad summary');
+        }
+        metaCacheKey = key;
+        metaCachePayload = json;
+        renderMetaSummary(json);
+      })
+      .catch(function (err) {
+        metaSummaryEmpty.hidden = false;
+        metaSummaryEmpty.textContent = err && err.message ? err.message : 'Could not load Meta Ad summary';
+        metaSummaryWrap.hidden = true;
+      })
+      .finally(function () {
+        metaSummaryLoading = false;
+        metaSummaryLoader.hidden = true;
+      });
+  }
+
+  function closeMetaSummary() {
+    setMetaDrilldown(false);
+  }
+
+  // After a Meta token refresh, drop any stale drill-down cache so the next
+  // open always re-fetches Amount spent.
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'visible') {
+      metaCachePayload = null;
+      metaCacheKey = '';
+    }
+  });
+
   function loadSection(action, handler) {
     beginLoad(action);
     fetch(apiUrl(action), { credentials: 'same-origin' })
@@ -1059,6 +1310,12 @@ $selectedLabel = (new DateTime($monthStart, $tzNow))->format('d-m-Y') . ' - ' . 
 
   function refreshAll() {
     errorNotes = [];
+    metaCacheKey = '';
+    metaCachePayload = null;
+    if (dashRoot && dashRoot.classList.contains('is-meta-drilldown')) {
+      // Keep drilldown open but refresh summary for the new filters.
+      openMetaSummary();
+    }
     ['revenue', 'unique_customers', 'leads', 'services'].forEach(function (section) {
       setSectionLoading(section, true);
     });
@@ -1153,6 +1410,18 @@ $selectedLabel = (new DateTime($monthStart, $tzNow))->format('d-m-Y') . ' - ' . 
     e.preventDefault();
     refreshAll();
   });
+
+  var metaOpenBtn = document.getElementById('owner-meta-ad-open');
+  if (metaOpenBtn) {
+    metaOpenBtn.addEventListener('click', function () {
+      openMetaSummary();
+    });
+  }
+  if (metaCloseBtn) {
+    metaCloseBtn.addEventListener('click', function () {
+      closeMetaSummary();
+    });
+  }
 
   syncPresetButtons();
   updateSelectedLabel();

@@ -365,4 +365,182 @@ function leads_ml_branch_scope_where(array $map, bool $isBranchScopedRole, ?int 
 
     return ['sql' => ' WHERE ' . $b . ' = :branch_id', 'params' => ['branch_id' => $branchId]];
 }
+
+/**
+ * Campaign IDs from meta form config, keyed by BranchId (same source as leads.php summary).
+ *
+ * @return array{by_branch: array<int, list<string>>, all_ids: list<string>}
+ */
+function leads_meta_campaign_ids_by_branch(?int $onlyBranchId = null): array
+{
+    $byBranch = [];
+    $allIds = [];
+    try {
+        $sql = 'SELECT BranchId, campaign_ids
+                FROM allureone_meta_form_config
+                WHERE IsActive = 1
+                  AND campaign_ids IS NOT NULL
+                  AND TRIM(campaign_ids) <> \'\'';
+        $params = [];
+        if ($onlyBranchId !== null && $onlyBranchId > 0) {
+            $sql .= ' AND BranchId = :bid';
+            $params['bid'] = $onlyBranchId;
+        }
+        $st = db()->prepare($sql);
+        $st->execute($params);
+        $rows = $st->fetchAll(PDO::FETCH_ASSOC) ?: [];
+        foreach ($rows as $campRow) {
+            $cfgBid = (int) ($campRow['BranchId'] ?? 0);
+            $rawIds = trim((string) ($campRow['campaign_ids'] ?? ''));
+            if ($cfgBid <= 0 || $rawIds === '') {
+                continue;
+            }
+            if (!isset($byBranch[$cfgBid])) {
+                $byBranch[$cfgBid] = [];
+            }
+            foreach (preg_split('/[\s,;]+/', $rawIds) ?: [] as $cidPart) {
+                $cid = preg_replace('/\D+/', '', (string) $cidPart) ?? '';
+                if ($cid === '') {
+                    continue;
+                }
+                if (!in_array($cid, $byBranch[$cfgBid], true)) {
+                    $byBranch[$cfgBid][] = $cid;
+                }
+                $allIds[$cid] = true;
+            }
+        }
+    } catch (Throwable $e) {
+        error_log('AllureOne leads meta campaign_ids index failed: ' . $e->getMessage());
+    }
+
+    return [
+        'by_branch' => $byBranch,
+        'all_ids' => array_keys($allIds),
+    ];
+}
+
+/**
+ * Meta Ad Amount spent for campaigns in a date window — same API path as leads.php Insta-Fb summary.
+ *
+ * @param list<string|int> $campaignIds
+ * @return array{ok:bool,token_expired:bool,show:bool,error:string,spend:array<string,float>,since:string,until:string}
+ */
+function leads_meta_insta_fb_spend_for_range(string $sinceYmd, string $untilYmd, array $campaignIds): array
+{
+    require_once __DIR__ . '/meta_ads.php';
+
+    $out = [
+        'ok' => false,
+        'token_expired' => false,
+        'show' => false,
+        'error' => '',
+        'spend' => [],
+        'since' => $sinceYmd,
+        'until' => $untilYmd,
+    ];
+    if ($campaignIds === [] || preg_match('/^\d{4}-\d{2}-\d{2}$/', $sinceYmd) !== 1 || preg_match('/^\d{4}-\d{2}-\d{2}$/', $untilYmd) !== 1) {
+        return $out;
+    }
+
+    try {
+        @set_time_limit(180);
+        // Clear per-request runtime cache so we re-read session/config
+        // (same path leads.php uses on a fresh page load).
+        meta_ads_runtime_token('');
+        meta_ads_ensure_access_token(true);
+        // Release session lock before slow Meta Graph calls so parallel
+        // dashboard section fetches (and leads.php) are not blocked.
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            session_write_close();
+        }
+
+        $spendRes = meta_ads_campaign_spend_by_ids($campaignIds, $sinceYmd, $untilYmd);
+
+        // One retry after re-resolving token (handles stale runtime / just-refreshed session).
+        if (!empty($spendRes['token_expired']) || (empty($spendRes['ok']) && trim((string) ($spendRes['error'] ?? '')) !== '')) {
+            meta_ads_runtime_token('');
+            // Session may already be closed; ensure still reads config/stored.
+            $ensured = meta_ads_ensure_access_token(true);
+            if (($ensured['token'] ?? '') !== '') {
+                meta_ads_runtime_token($ensured['token']);
+                $spendRes = meta_ads_campaign_spend_by_ids($campaignIds, $sinceYmd, $untilYmd);
+            }
+        }
+
+        if (!empty($spendRes['token_expired'])) {
+            $out['token_expired'] = true;
+            $out['error'] = trim((string) ($spendRes['error'] ?? 'Meta session expired.'));
+
+            return $out;
+        }
+        if (!empty($spendRes['ok'])) {
+            $spend = is_array($spendRes['spend'] ?? null) ? $spendRes['spend'] : [];
+            $normalized = [];
+            foreach ($spend as $k => $v) {
+                $cid = preg_replace('/\D+/', '', (string) $k) ?? '';
+                if ($cid === '') {
+                    continue;
+                }
+                $normalized[$cid] = (float) $v;
+            }
+            $out['ok'] = true;
+            $out['show'] = true;
+            $out['spend'] = $normalized;
+
+            return $out;
+        }
+        $out['error'] = trim((string) ($spendRes['error'] ?? 'Meta spend request failed.'));
+    } catch (Throwable $e) {
+        $out['error'] = $e->getMessage();
+        error_log('AllureOne leads meta spend range failed: ' . $e->getMessage());
+    }
+
+    return $out;
+}
+
+/**
+ * Calendar-month spend window used by leads.php summary (1st → last day of month).
+ *
+ * @param list<string|int> $campaignIds
+ * @return array{ok:bool,token_expired:bool,show:bool,error:string,spend:array<string,float>,since:string,until:string}
+ */
+function leads_meta_insta_fb_spend_for_month(int $year, int $month, array $campaignIds): array
+{
+    if ($year < 2000 || $year > 2100 || $month < 1 || $month > 12) {
+        return [
+            'ok' => false,
+            'token_expired' => false,
+            'show' => false,
+            'error' => 'Invalid month',
+            'spend' => [],
+            'since' => '',
+            'until' => '',
+        ];
+    }
+    $since = sprintf('%04d-%02d-01', $year, $month);
+    $untilTs = strtotime($since);
+    $until = $untilTs !== false ? date('Y-m-t', $untilTs) : $since;
+
+    return leads_meta_insta_fb_spend_for_range($since, $until, $campaignIds);
+}
+
+/**
+ * Sum Meta spend for one branch using campaign_ids mapped to that branch.
+ *
+ * @param list<string> $campaignIdsForBranch
+ * @param array<string,float> $spendByCampaignId
+ */
+function leads_meta_spend_total_for_branch(array $campaignIdsForBranch, array $spendByCampaignId): float
+{
+    $spent = 0.0;
+    foreach ($campaignIdsForBranch as $cid) {
+        $key = preg_replace('/\D+/', '', (string) $cid) ?? '';
+        if ($key === '') {
+            continue;
+        }
+        $spent += (float) ($spendByCampaignId[$key] ?? 0);
+    }
+
+    return $spent;
+}
 

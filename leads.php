@@ -590,79 +590,35 @@ try {
             $aggStmt->execute($aggBind);
             $summaryAggRows = $aggStmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
 
-            /** @var array<int, list<string>> $campaignIdsByBranch */
-            $campaignIdsByBranch = [];
-            $allCampaignIds = [];
-            try {
-                $campCfgRows = db()->query(
-                    'SELECT BranchId, campaign_ids
-                     FROM allureone_meta_form_config
-                     WHERE IsActive = 1
-                       AND campaign_ids IS NOT NULL
-                       AND TRIM(campaign_ids) <> \'\''
-                )->fetchAll(PDO::FETCH_ASSOC) ?: [];
-                foreach ($campCfgRows as $campRow) {
-                    $cfgBid = (int) ($campRow['BranchId'] ?? 0);
-                    $rawIds = trim((string) ($campRow['campaign_ids'] ?? ''));
-                    if ($cfgBid <= 0 || $rawIds === '') {
-                        continue;
-                    }
-                    if (!isset($campaignIdsByBranch[$cfgBid])) {
-                        $campaignIdsByBranch[$cfgBid] = [];
-                    }
-                    foreach (preg_split('/[\s,;]+/', $rawIds) ?: [] as $cidPart) {
-                        $cid = preg_replace('/\D+/', '', (string) $cidPart) ?? '';
-                        if ($cid === '') {
-                            continue;
-                        }
-                        if (!in_array($cid, $campaignIdsByBranch[$cfgBid], true)) {
-                            $campaignIdsByBranch[$cfgBid][] = $cid;
-                        }
-                        $allCampaignIds[$cid] = true;
-                    }
-                }
-            } catch (Throwable $campCfgE) {
-                error_log('AllureOne leads summary campaign_ids load failed: ' . $campCfgE->getMessage());
-            }
+            $campIndex = leads_meta_campaign_ids_by_branch(null);
+            $campaignIdsByBranch = $campIndex['by_branch'];
+            $allCampaignIds = $campIndex['all_ids'];
 
             $spendByCampaignId = [];
             $leadsSummaryShowAmountSpent = false;
             // Amount spent is Meta Ad spend — only relevant for Insta-Fb source.
             if ($summarySourceSel === 'insta_fb' && $allCampaignIds !== []) {
-                $spendSince = sprintf('%04d-%02d-01', $summaryYear, $summaryMonth);
-                $spendUntilTs = strtotime($spendSince);
-                $spendUntil = $spendUntilTs !== false ? date('Y-m-t', $spendUntilTs) : $spendSince;
-                try {
-                    @set_time_limit(120);
-                    $spendRes = meta_ads_campaign_spend_by_ids(array_keys($allCampaignIds), $spendSince, $spendUntil);
-                    if (!empty($spendRes['token_expired'])) {
-                        $leadsSummaryShowAmountSpent = false;
-                        $spendByCampaignId = [];
-                        error_log('AllureOne leads summary Meta spend skipped: session expired. ' . trim((string) ($spendRes['error'] ?? '')));
-                    } elseif (!empty($spendRes['ok'])) {
-                        $spendByCampaignId = is_array($spendRes['spend'] ?? null) ? $spendRes['spend'] : [];
-                        $leadsSummaryShowAmountSpent = true;
-                    } else {
-                        $leadsSummaryShowAmountSpent = false;
-                        $spendByCampaignId = [];
-                        error_log('AllureOne leads summary Meta spend failed: ' . trim((string) ($spendRes['error'] ?? 'unknown')));
-                    }
-                } catch (Throwable $spendE) {
-                    error_log('AllureOne leads summary Meta spend failed: ' . $spendE->getMessage());
-                    $spendByCampaignId = [];
+                $spendInfo = leads_meta_insta_fb_spend_for_month($summaryYear, $summaryMonth, $allCampaignIds);
+                if (!empty($spendInfo['token_expired'])) {
                     $leadsSummaryShowAmountSpent = false;
+                    $spendByCampaignId = [];
+                    error_log('AllureOne leads summary Meta spend skipped: session expired. ' . trim((string) ($spendInfo['error'] ?? '')));
+                } elseif (!empty($spendInfo['show'])) {
+                    $spendByCampaignId = $spendInfo['spend'];
+                    $leadsSummaryShowAmountSpent = true;
+                } else {
+                    $leadsSummaryShowAmountSpent = false;
+                    $spendByCampaignId = [];
+                    error_log('AllureOne leads summary Meta spend failed: ' . trim((string) ($spendInfo['error'] ?? 'unknown')));
                 }
             }
 
             foreach ($summaryAggRows as $agr) {
                 $bn = isset($agr['bn']) ? trim((string) $agr['bn']) : '';
                 $bid = (int) ($agr['branch_id'] ?? 0);
-                $spentRaw = 0.0;
-                if ($leadsSummaryShowAmountSpent) {
-                    foreach ($campaignIdsByBranch[$bid] ?? [] as $cid) {
-                        $spentRaw += (float) ($spendByCampaignId[$cid] ?? 0);
-                    }
-                }
+                $spentRaw = $leadsSummaryShowAmountSpent
+                    ? leads_meta_spend_total_for_branch($campaignIdsByBranch[$bid] ?? [], $spendByCampaignId)
+                    : 0.0;
                 $leadsBranchSummary[] = [
                     'location' => $bn !== '' ? $bn : '—',
                     'count' => (int) ($agr['cnt'] ?? 0),

@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/bootstrap.php';
 require_once __DIR__ . '/includes/leads_helpers.php';
+require_once __DIR__ . '/includes/meta_ads.php';
 
 require_login();
 require_owner_dashboard_access();
@@ -725,6 +726,181 @@ function owner_dash_leads_counts(string $start, string $end, int $branchId = 0):
     }
 }
 
+/**
+ * Branch-wise Insta-Fb summary (same columns as leads.php summary for Insta-Fb):
+ * location, leads count, converted, amount converted, amount spent (Meta campaigns).
+ *
+ * @return array{
+ *   rows:list<array{branch_id:int,location:string,count:int,converted:int,amount_converted:string,amount_conv_raw:float,amount_spent:string,amount_spent_raw:float}>,
+ *   totals:array{count:int,converted:int,amount_converted:string,amount_spent:string},
+ *   show_amount_spent:bool,
+ *   error:?string
+ * }
+ */
+function owner_dash_meta_insta_branch_summary(string $start, string $end, int $branchId = 0): array
+{
+    $empty = [
+        'rows' => [],
+        'totals' => [
+            'count' => 0,
+            'converted' => 0,
+            'amount_converted' => '0',
+            'amount_spent' => '0',
+        ],
+        'show_amount_spent' => false,
+        'error' => null,
+    ];
+    $map = leads_meta_leads_column_map();
+    if ($map === null) {
+        return $empty + ['error' => 'Leads table not available'];
+    }
+
+    $qCreated = leads_ml_qualify_ml($map, ['Created_Datetime', 'created_datetime', 'DateTime']);
+    $qSource = leads_ml_qualify_ml($map, ['sourceName', 'SourceName']);
+    $qStatus = leads_ml_qualify_ml($map, ['status', 'Status']);
+    $qBranch = leads_ml_qualify_ml($map, ['branch_id', 'BranchId']);
+    $qAmount = leads_ml_qualify_ml($map, ['amount']);
+    if ($qCreated === null || $qSource === null || $qBranch === null || $qStatus === null) {
+        return $empty + ['error' => 'Required lead columns missing'];
+    }
+
+    try {
+        $tz = new DateTimeZone('Asia/Kolkata');
+        $utc = new DateTimeZone('UTC');
+        $startDt = new DateTime($start . ' 00:00:00', $tz);
+        $endDt = new DateTime($end . ' 23:59:59', $tz);
+        $startDt->setTimezone($utc);
+        $endDt->setTimezone($utc);
+        $startUtc = $startDt->format('Y-m-d H:i:s');
+        $endUtc = $endDt->format('Y-m-d H:i:s');
+    } catch (Throwable $e) {
+        return $empty + ['error' => 'Invalid date range'];
+    }
+
+    $convertedId = owner_dash_leads_converted_status_id();
+    $where = $qCreated . ' >= :a AND ' . $qCreated . ' <= :b'
+        . ' AND LOWER(TRIM(IFNULL(' . $qSource . ', \'\'))) = :src';
+    $bind = [
+        'a' => $startUtc,
+        'b' => $endUtc,
+        'src' => 'insta-fb',
+        'conv_c' => $convertedId > 0 ? $convertedId : -1,
+    ];
+    if ($branchId > 0) {
+        $where .= ' AND ' . $qBranch . ' = :branch_id';
+        $bind['branch_id'] = $branchId;
+    }
+
+    $convAmtSelect = '0 AS conv_amt_sum';
+    if ($qAmount !== null && $convertedId > 0) {
+        $convAmtSelect = 'SUM(CASE WHEN ' . $qStatus . ' = :conv_a THEN CAST(TRIM(IFNULL(CAST(' . $qAmount . ' AS CHAR), \'\')) AS DECIMAL(22, 4)) ELSE 0 END) AS conv_amt_sum';
+        $bind['conv_a'] = $convertedId;
+    }
+
+    try {
+        $sql = 'SELECT ' . $qBranch . ' AS branch_id,
+                       MAX(TRIM(IFNULL(br.`locality`, \'\'))) AS bn,
+                       COUNT(*) AS cnt,
+                       SUM(CASE WHEN ' . $qStatus . ' = :conv_c THEN 1 ELSE 0 END) AS conv_cnt,
+                       ' . $convAmtSelect . '
+                FROM ' . META_LEADS_TABLE_SQL . ' ml
+                LEFT JOIN `allureone_branch` br ON br.`id` = ' . $qBranch . '
+                WHERE ' . $where . '
+                GROUP BY ' . $qBranch . '
+                ORDER BY cnt DESC';
+        $st = db()->prepare($sql);
+        $st->execute($bind);
+        $aggRows = $st->fetchAll(PDO::FETCH_ASSOC) ?: [];
+    } catch (Throwable $e) {
+        error_log('Owner dashboard meta summary agg: ' . $e->getMessage());
+
+        return $empty + ['error' => 'Could not load Insta-Fb summary'];
+    }
+
+    // Same campaign_ids + Amount spent rules as leads.php Insta-Fb summary:
+    // load ALL configured campaign_ids (not filtered), then sum per branch.
+    // Spend window = calendar month of the selected range (1st → last day).
+    $campIndexAll = leads_meta_campaign_ids_by_branch(null);
+    $campaignIdsByBranch = $campIndexAll['by_branch'];
+    $allCampaignIds = $campIndexAll['all_ids'];
+
+    // Prefer month of range end (selected month in Month mode); fall back to start.
+    $monthAnchor = $end !== '' ? $end : $start;
+    $summaryYear = (int) substr($monthAnchor, 0, 4);
+    $summaryMonth = (int) substr($monthAnchor, 5, 2);
+    if ($summaryYear < 2000 || $summaryMonth < 1 || $summaryMonth > 12) {
+        $summaryYear = (int) substr($start, 0, 4);
+        $summaryMonth = (int) substr($start, 5, 2);
+    }
+
+    $spendInfo = $allCampaignIds !== []
+        ? leads_meta_insta_fb_spend_for_month($summaryYear, $summaryMonth, $allCampaignIds)
+        : [
+            'ok' => false,
+            'token_expired' => false,
+            'show' => false,
+            'error' => 'No Meta campaign IDs configured',
+            'spend' => [],
+            'since' => '',
+            'until' => '',
+        ];
+    $spendByCampaignId = $spendInfo['spend'];
+    $showAmountSpent = !empty($spendInfo['show']);
+    $spendError = null;
+    if (!empty($spendInfo['token_expired'])) {
+        $spendError = 'Meta token expired — Amount spent unavailable. Open Meta Config / Meta Ads to refresh the token.';
+        error_log('Owner dashboard meta summary spend skipped: session expired. ' . trim((string) ($spendInfo['error'] ?? '')));
+    } elseif (!$showAmountSpent && trim((string) ($spendInfo['error'] ?? '')) !== '') {
+        $spendError = trim((string) $spendInfo['error']);
+        error_log('Owner dashboard meta summary spend failed: ' . $spendError);
+    }
+
+    $rows = [];
+    $totCount = 0;
+    $totConv = 0;
+    $totAmt = 0.0;
+    $totSpent = 0.0;
+    foreach ($aggRows as $agr) {
+        $bid = (int) ($agr['branch_id'] ?? 0);
+        $bn = trim((string) ($agr['bn'] ?? ''));
+        $cnt = (int) ($agr['cnt'] ?? 0);
+        $conv = (int) ($agr['conv_cnt'] ?? 0);
+        $amtRaw = (float) ($agr['conv_amt_sum'] ?? 0);
+        $spentRaw = $showAmountSpent
+            ? leads_meta_spend_total_for_branch($campaignIdsByBranch[$bid] ?? [], $spendByCampaignId)
+            : 0.0;
+        $totCount += $cnt;
+        $totConv += $conv;
+        $totAmt += $amtRaw;
+        $totSpent += $spentRaw;
+        $rows[] = [
+            'branch_id' => $bid,
+            'location' => $bn !== '' ? $bn : '—',
+            'count' => $cnt,
+            'converted' => $conv,
+            'amount_converted' => leads_format_aggregate_amount_scalar((string) ($agr['conv_amt_sum'] ?? '0')),
+            'amount_conv_raw' => $amtRaw,
+            'amount_spent' => leads_format_aggregate_amount_scalar(sprintf('%.2F', $spentRaw)),
+            'amount_spent_raw' => $spentRaw,
+        ];
+    }
+
+    return [
+        'rows' => $rows,
+        'totals' => [
+            'count' => $totCount,
+            'converted' => $totConv,
+            'amount_converted' => leads_format_aggregate_amount_scalar(sprintf('%.4f', $totAmt)),
+            'amount_spent' => leads_format_aggregate_amount_scalar(sprintf('%.2F', $totSpent)),
+        ],
+        'show_amount_spent' => $showAmountSpent,
+        'spend_since' => (string) ($spendInfo['since'] ?? ''),
+        'spend_until' => (string) ($spendInfo['until'] ?? ''),
+        'spend_month' => sprintf('%04d-%02d', $summaryYear, $summaryMonth),
+        'error' => $spendError,
+    ];
+}
+
 $action = trim((string) ($_GET['action'] ?? 'bootstrap'));
 $preset = trim((string) ($_GET['preset'] ?? 'month'));
 $startIn = trim((string) ($_GET['start'] ?? ''));
@@ -829,6 +1005,24 @@ try {
             'google_converted' => $cur['google_converted'],
             'previous_total' => $prevCounts['total'],
             'growth_pct' => owner_dash_pct_change((float) $cur['total'], (float) $prevCounts['total']),
+        ], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+
+    if ($action === 'meta_summary') {
+        $summary = owner_dash_meta_insta_branch_summary($start, $end, $branchId > 0 ? $branchId : 0);
+        echo json_encode([
+            'ok' => true,
+            'start' => $start,
+            'end' => $end,
+            'branch_id' => $branchId > 0 ? $branchId : 0,
+            'show_amount_spent' => $summary['show_amount_spent'],
+            'spend_since' => $summary['spend_since'] ?? '',
+            'spend_until' => $summary['spend_until'] ?? '',
+            'spend_month' => $summary['spend_month'] ?? '',
+            'rows' => $summary['rows'],
+            'totals' => $summary['totals'],
+            'error' => $summary['error'],
         ], JSON_UNESCAPED_UNICODE);
         exit;
     }

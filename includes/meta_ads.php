@@ -48,8 +48,12 @@ function meta_ads_stored_access_token(?PDO $pdo = null): string
 
 /**
  * Persist Meta Marketing API token for Meta Ads / leads spend.
+ *
+ * @param bool $resetRuntime When true (Meta Config UI save), clear session/runtime so the
+ *                           new stored token is picked up. When false (auto-sync after a
+ *                           successful Graph call), keep the live session token.
  */
-function meta_ads_save_stored_access_token(string $token, int $updatedBy = 0, ?PDO $pdo = null): bool
+function meta_ads_save_stored_access_token(string $token, int $updatedBy = 0, ?PDO $pdo = null, bool $resetRuntime = true): bool
 {
     $token = trim($token);
     try {
@@ -69,14 +73,32 @@ function meta_ads_save_stored_access_token(string $token, int $updatedBy = 0, ?P
             'u' => $updatedBy > 0 ? $updatedBy : null,
             'd' => date('Y-m-d H:i:s'),
         ]);
-        meta_ads_clear_session_token();
-        meta_ads_runtime_token('');
+        if ($resetRuntime) {
+            meta_ads_clear_session_token();
+            meta_ads_runtime_token('');
+        }
 
         return true;
     } catch (Throwable $e) {
         error_log('AllureOne: could not save Meta access token: ' . $e->getMessage());
 
         return false;
+    }
+}
+
+/**
+ * Keep session + Meta Config DB token aligned after a working Graph token is resolved.
+ */
+function meta_ads_remember_working_token(string $token, int $expiresAt = 0): void
+{
+    $token = trim($token);
+    if ($token === '') {
+        return;
+    }
+    meta_ads_save_session_token($token, $expiresAt);
+    meta_ads_runtime_token($token);
+    if (meta_ads_stored_access_token() !== $token) {
+        meta_ads_save_stored_access_token($token, 0, null, false);
     }
 }
 
@@ -295,70 +317,104 @@ function meta_ads_token_needs_refresh(array $debug): bool
 function meta_ads_ensure_access_token(bool $forceRefresh = false): array
 {
     static $resolved = null;
-    if ($resolved !== null && !$forceRefresh) {
+    // $forceRefresh only clears the per-request static cache so a later call
+    // re-reads session/config. It must NOT force-exchange a still-valid token
+    // (exchange failure would clear the working session token).
+    if ($forceRefresh) {
+        $resolved = null;
+    }
+    if ($resolved !== null) {
         return $resolved;
     }
 
     $cfg = meta_ads_config();
     $session = meta_ads_session_token();
-    if (!$forceRefresh && $session['token'] !== '' && $cfg['app_id'] !== '' && $cfg['app_secret'] !== '') {
+    if ($session['token'] !== '' && $cfg['app_id'] !== '' && $cfg['app_secret'] !== '') {
         $debug = meta_ads_debug_token($session['token'], $cfg);
-        if ($debug['ok'] && !meta_ads_token_needs_refresh($debug)) {
+        if ($debug['ok'] && !empty($debug['is_valid']) && !meta_ads_token_needs_refresh($debug)) {
+            meta_ads_remember_working_token($session['token'], (int) $debug['expires_at']);
             $resolved = ['token' => $session['token'], 'error' => ''];
 
             return $resolved;
         }
     }
 
+    // Prefer live session token (what leads.php uses after Meta exchange),
+    // then Meta Config stored token, then config.php seed (may differ from stored).
     $seeds = [];
-    if ($cfg['access_token'] !== '') {
-        $seeds[] = $cfg['access_token'];
-    }
-    if ($session['token'] !== '' && !in_array($session['token'], $seeds, true)) {
+    if ($session['token'] !== '') {
         $seeds[] = $session['token'];
     }
+    if ($cfg['access_token'] !== '' && !in_array($cfg['access_token'], $seeds, true)) {
+        $seeds[] = $cfg['access_token'];
+    }
+    $fileCfg = [];
+    try {
+        $rawCfg = require __DIR__ . '/../config.php';
+        $fileCfg = is_array($rawCfg['meta_ads'] ?? null) ? $rawCfg['meta_ads'] : [];
+    } catch (Throwable $e) {
+        $fileCfg = [];
+    }
+    $fileToken = trim((string) ($fileCfg['access_token'] ?? ''));
+    if ($fileToken !== '' && !in_array($fileToken, $seeds, true)) {
+        $seeds[] = $fileToken;
+    }
     if ($seeds === []) {
-        meta_ads_clear_session_token();
         $resolved = ['token' => '', 'error' => 'Meta Ads access token is not configured.'];
 
         return $resolved;
     }
     if ($cfg['app_id'] === '' || $cfg['app_secret'] === '') {
-        meta_ads_save_session_token($seeds[0], 0);
+        meta_ads_remember_working_token($seeds[0], 0);
         $resolved = ['token' => $seeds[0], 'error' => ''];
 
         return $resolved;
     }
 
     $lastError = '';
+    $sessionFailed = false;
     foreach ($seeds as $token) {
         $debug = meta_ads_debug_token($token, $cfg);
         if (!$debug['ok']) {
             $lastError = $debug['error'];
+            if ($session['token'] !== '' && $token === $session['token']) {
+                $sessionFailed = true;
+            }
             continue;
         }
-        if (!$forceRefresh && !meta_ads_token_needs_refresh($debug)) {
-            meta_ads_save_session_token($token, (int) $debug['expires_at']);
+        // Expired / invalid tokens cannot be exchanged — skip without wiping a
+        // different still-valid seed later in the list.
+        if (empty($debug['is_valid'])) {
+            $lastError = $debug['error'] !== '' ? $debug['error'] : 'Meta access token is invalid or expired.';
+            if ($session['token'] !== '' && $token === $session['token']) {
+                $sessionFailed = true;
+            }
+            continue;
+        }
+        if (!meta_ads_token_needs_refresh($debug)) {
+            meta_ads_remember_working_token($token, (int) $debug['expires_at']);
             $resolved = ['token' => $token, 'error' => ''];
 
             return $resolved;
         }
         $exchanged = meta_ads_exchange_token($token, $cfg);
         if ($exchanged['ok']) {
+            meta_ads_remember_working_token($exchanged['token'], (int) $exchanged['expires_at']);
             $resolved = ['token' => $exchanged['token'], 'error' => ''];
 
             return $resolved;
         }
-        if ($debug['is_valid'] && !$forceRefresh) {
-            meta_ads_save_session_token($token, (int) $debug['expires_at']);
-            $resolved = ['token' => $token, 'error' => ''];
+        // Keep a still-valid token even if long-lived exchange fails.
+        meta_ads_remember_working_token($token, (int) $debug['expires_at']);
+        $resolved = ['token' => $token, 'error' => ''];
 
-            return $resolved;
-        }
-        $lastError = $exchanged['error'] !== '' ? $exchanged['error'] : $debug['error'];
+        return $resolved;
     }
 
-    meta_ads_clear_session_token();
+    // Only clear the session Meta token when that seed itself failed validation.
+    if ($sessionFailed) {
+        meta_ads_clear_session_token();
+    }
     $resolved = [
         'token' => '',
         'error' => $lastError !== '' ? $lastError : 'Could not generate a Meta access token.',

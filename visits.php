@@ -46,7 +46,7 @@ function branch_visits_ensure_schema(PDO $pdo): void
               CreatedBy INT NULL,
               CreatedDate DATETIME NOT NULL,
               PRIMARY KEY (id),
-              UNIQUE KEY uq_branch_visits_user_date (UserId, VisitDate),
+              UNIQUE KEY uq_branch_visits_user_branch_date (UserId, BranchId, VisitDate),
               KEY idx_branch_visits_branch (BranchId),
               KEY idx_branch_visits_user (UserId),
               KEY idx_branch_visits_date (VisitDate),
@@ -56,22 +56,31 @@ function branch_visits_ensure_schema(PDO $pdo): void
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
         );
     } else {
-        // One visit per user per calendar day.
+        // One visit per user per branch per calendar day.
         try {
-            $idx = $pdo->query(
+            $oldIdx = (int) $pdo->query(
                 "SELECT COUNT(*) FROM information_schema.STATISTICS
                  WHERE TABLE_SCHEMA = DATABASE()
                    AND TABLE_NAME = 'allureone_branch_visits'
                    AND INDEX_NAME = 'uq_branch_visits_user_date'"
             )->fetchColumn();
-            if ((int) $idx === 0) {
+            if ($oldIdx > 0) {
+                $pdo->exec('ALTER TABLE allureone_branch_visits DROP INDEX uq_branch_visits_user_date');
+            }
+            $newIdx = (int) $pdo->query(
+                "SELECT COUNT(*) FROM information_schema.STATISTICS
+                 WHERE TABLE_SCHEMA = DATABASE()
+                   AND TABLE_NAME = 'allureone_branch_visits'
+                   AND INDEX_NAME = 'uq_branch_visits_user_branch_date'"
+            )->fetchColumn();
+            if ($newIdx === 0) {
                 $pdo->exec(
                     'ALTER TABLE allureone_branch_visits
-                     ADD UNIQUE KEY uq_branch_visits_user_date (UserId, VisitDate)'
+                     ADD UNIQUE KEY uq_branch_visits_user_branch_date (UserId, BranchId, VisitDate)'
                 );
             }
         } catch (Throwable $e) {
-            error_log('Branch visits unique user/date index: ' . $e->getMessage());
+            error_log('Branch visits unique user/branch/date index: ' . $e->getMessage());
         }
     }
     $done = true;
@@ -140,7 +149,7 @@ if ($tab === 'summary' && ($drillPersonId < 1 || $drillBranchId < 1)) {
 
 $flash = [
     'saved' => ['Visit logged.', 'ok'],
-    'duplicate_day' => ['A visit is already logged for this date. Only one visit per day is allowed.', 'error'],
+    'duplicate_day' => ['A visit is already logged for this branch on this date. Only one visit per branch per day is allowed.', 'error'],
 ];
 $mk = isset($_GET['msg']) ? (string) $_GET['msg'] : '';
 if (isset($flash[$mk])) {
@@ -182,10 +191,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 try {
                     $dup = $pdo->prepare(
                         'SELECT id FROM allureone_branch_visits
-                         WHERE UserId = :u AND VisitDate = :vd
+                         WHERE UserId = :u AND BranchId = :b AND VisitDate = :vd
                          LIMIT 1'
                     );
-                    $dup->execute(['u' => $userId, 'vd' => $visitDateRaw]);
+                    $dup->execute(['u' => $userId, 'b' => $branchId, 'vd' => $visitDateRaw]);
                     if ($dup->fetch() !== false) {
                         header('Location: ' . branch_visits_url(['tab' => 'log', 'msg' => 'duplicate_day']));
                         exit;
@@ -209,7 +218,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 } catch (PDOException $e) {
                     $sqlState = (string) ($e->errorInfo[0] ?? '');
                     $driverCode = (int) ($e->errorInfo[1] ?? 0);
-                    // Duplicate key (unique UserId + VisitDate).
+                    // Duplicate key (unique UserId + BranchId + VisitDate).
                     if ($sqlState === '23000' || $driverCode === 1062) {
                         header('Location: ' . branch_visits_url(['tab' => 'log', 'msg' => 'duplicate_day']));
                         exit;

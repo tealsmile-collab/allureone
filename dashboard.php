@@ -13,6 +13,10 @@ if (is_array($userEarly) && in_array((int) ($userEarly['role_id'] ?? 0), [ROLE_T
     allureone_redirect('appointment.php');
     exit;
 }
+if (is_branch_owner_role($userEarly)) {
+    allureone_redirect('owner_dashboard.php');
+    exit;
+}
 
 /**
  * Save cancellation request metadata for admin review.

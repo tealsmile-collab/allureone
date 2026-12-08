@@ -10,6 +10,7 @@ const ROLE_HOUSEKEEPING = 6;
 const ROLE_ACCOUNTS = 7;
 const ROLE_AUDIT_ADMIN = 8;
 const ROLE_FRANCHISE_OFFICER = 9;
+const ROLE_BRANCH_OWNER = 10;
 
 function allureone_home_path_for_role(int $roleId): string
 {
@@ -21,6 +22,9 @@ function allureone_home_path_for_role(int $roleId): string
     }
     if ($roleId === ROLE_THERAPIST || $roleId === ROLE_HOUSEKEEPING) {
         return 'appointment.php';
+    }
+    if ($roleId === ROLE_BRANCH_OWNER) {
+        return 'owner_dashboard.php';
     }
 
     return 'dashboard.php';
@@ -319,7 +323,7 @@ function can_access_owner_dashboard(?array $user = null): bool
     }
     $roleId = (int) ($u['role_id'] ?? 0);
 
-    return $roleId === ROLE_SUPERADMIN || $roleId === ROLE_ADMIN;
+    return $roleId === ROLE_SUPERADMIN || $roleId === ROLE_ADMIN || $roleId === ROLE_BRANCH_OWNER;
 }
 
 function require_owner_dashboard_access(): void
@@ -330,6 +334,16 @@ function require_owner_dashboard_access(): void
         echo '<!DOCTYPE html><html><head><meta charset="utf-8"><title>Forbidden</title></head><body><p>Access denied. Admin access required.</p><p><a href="' . htmlspecialchars(allureone_home_path_for_user(), ENT_QUOTES, 'UTF-8') . '">Home</a></p></body></html>';
         exit;
     }
+}
+
+function is_branch_owner_role(?array $user = null): bool
+{
+    $u = $user ?? current_user();
+    if (!is_array($u)) {
+        return false;
+    }
+
+    return (int) ($u['role_id'] ?? 0) === ROLE_BRANCH_OWNER;
 }
 
 function is_accounts_role(?array $user = null): bool

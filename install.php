@@ -335,6 +335,7 @@ try {
         [7, 'Accounts'],
         [8, 'Audit-Admin'],
         [9, 'Franchise Officer'],
+        [10, 'Branch Owner'],
     ];
     $ri = $pdo->prepare(
         'INSERT INTO allureone_roles (id, RoleName, isActive) VALUES (?, ?, 1)

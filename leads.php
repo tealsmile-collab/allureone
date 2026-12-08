@@ -8,7 +8,7 @@ require_not_franchise_officer_role();
 
 $user = current_user();
 $roleId = (int) ($user['role_id'] ?? 0);
-if ($roleId !== ROLE_SUPERADMIN && $roleId !== ROLE_ADMIN && $roleId !== 3) {
+if ($roleId !== ROLE_SUPERADMIN && $roleId !== ROLE_ADMIN && $roleId !== ROLE_MANAGER && $roleId !== ROLE_BRANCH_OWNER) {
     http_response_code(403);
     exit('Forbidden');
 }
@@ -44,7 +44,7 @@ $branchFilterOptions = [];
 $loadError = '';
 $flash = ['type' => '', 'text' => ''];
 $branchId = isset($user['branch_id']) && (int) $user['branch_id'] > 0 ? (int) $user['branch_id'] : null;
-$isBranchScopedRole = $roleId === 3;
+$isBranchScopedRole = ($roleId === ROLE_MANAGER || $roleId === ROLE_BRANCH_OWNER);
 $workBranchId = work_branch_current_id($user);
 $workBranchAllowsAll = work_branch_allows_all($user);
 $workBranchPrompt = $workBranchId <= 0 && !$workBranchAllowsAll && count(work_branch_options($user)) > 1;
@@ -635,7 +635,7 @@ try {
         }
     }
 
-    if ($roleId === 3 && $detailId <= 0) {
+    if (($roleId === ROLE_MANAGER || $roleId === ROLE_BRANCH_OWNER) && $detailId <= 0) {
         try {
             $convSummBindSid = $leadsConvertedStatusBindId;
             $qAmtForConv = leads_ml_qualify_ml($map, ['amount']);
@@ -946,7 +946,7 @@ require __DIR__ . '/includes/layout_start.php';
 </script>
 <?php endif; ?>
 
-<?php if ($loadError === '' && $detailId <= 0 && $roleId === 3 && is_array($leadsConversionSummary)): ?>
+<?php if ($loadError === '' && $detailId <= 0 && ($roleId === ROLE_MANAGER || $roleId === ROLE_BRANCH_OWNER) && is_array($leadsConversionSummary)): ?>
 <details id="leads-conversion-summary" class="card leads-conversion-summary-card" open>
     <summary class="card__head card__toggle">
         <span class="card__toggle-inner">
@@ -1315,7 +1315,7 @@ require __DIR__ . '/includes/layout_start.php';
 </div>
 <?php endif; ?>
 
-<?php if ($loadError === '' && $detailId <= 0 && $roleId === 3 && is_array($leadsConversionSummary) && !$hideLeadsListAndConversionCards): ?>
+<?php if ($loadError === '' && $detailId <= 0 && ($roleId === ROLE_MANAGER || $roleId === ROLE_BRANCH_OWNER) && is_array($leadsConversionSummary) && !$hideLeadsListAndConversionCards): ?>
 <script>
 (function () {
     var conv = document.getElementById('leads-conversion-summary');

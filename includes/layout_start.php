@@ -12,6 +12,7 @@ $isFranchiseOfficerRole = is_franchise_officer_role($user);
 $isAuditAdminRole = is_audit_admin_role($user);
 $isInvoiceCancellationEnabled = is_invoice_cancellation_enabled($user);
 $userRoleId = (int) ($user['role_id'] ?? 0);
+$isBranchOwnerRole = is_branch_owner_role($user);
 $isAppointmentStaffRole = ($userRoleId === ROLE_THERAPIST || $userRoleId === ROLE_HOUSEKEEPING);
 $canAppointments = can_access_appointments($user);
 $canSaleRecord = can_access_sale_record($user);
@@ -62,10 +63,26 @@ $appCssVer = is_file($appCssPath) ? (string) filemtime($appCssPath) : '1';
         <button type="button" class="sidebar__close-btn" id="mobileMenuClose" aria-label="Close menu">×</button>
         <a class="sidebar__brand" href="<?= e($homeHref) ?>"><?= e($appName) ?></a>
         <nav class="sidebar__nav">
-            <?php if ($canSaleRecord && $userRoleId !== ROLE_SUPERADMIN && $userRoleId !== ROLE_ADMIN): ?>
+            <?php if ($canSaleRecord && !$isBranchOwnerRole && $userRoleId !== ROLE_SUPERADMIN && $userRoleId !== ROLE_ADMIN): ?>
                 <a class="sidebar__link<?= ($activeNav === 'sale_record') ? ' is-active' : '' ?>" href="sale_record.php">Sale Record</a>
             <?php endif; ?>
             <?php $isAdminMenuRole = ($userRoleId === ROLE_SUPERADMIN || $userRoleId === ROLE_ADMIN); ?>
+            <?php if ($isBranchOwnerRole): ?>
+                <a class="sidebar__link<?= ($activeNav === 'owner_dashboard') ? ' is-active' : '' ?>" href="owner_dashboard.php">New Dashboard</a>
+                <?php if (can_access_expense($user)): ?>
+                    <a class="sidebar__link<?= ($activeNav === 'expense') ? ' is-active' : '' ?>" href="expense.php">Expense</a>
+                <?php endif; ?>
+                <a class="sidebar__link<?= ($activeNav === 'leads') ? ' is-active' : '' ?>" href="leads.php">Leads</a>
+                <a class="sidebar__link<?= ($activeNav === 'crm') ? ' is-active' : '' ?>" href="crm.php">CRM</a>
+                <a class="sidebar__link<?= ($activeNav === 'gift_codes') ? ' is-active' : '' ?>" href="gift_codes.php">Gift Card Sale</a>
+                <a class="sidebar__link<?= ($activeNav === 'sales_target') ? ' is-active' : '' ?>" href="sales_target.php">Sales target</a>
+                <?php if ($canHrAttendance): ?>
+                    <p class="sidebar__section-title" style="color:#ffffff !important">HR</p>
+                    <a class="sidebar__link<?= ($activeNav === 'hr_attendance') ? ' is-active' : '' ?>" href="hr_attendance.php">Attendance</a>
+                <?php endif; ?>
+                <a class="sidebar__link<?= ($activeNav === 'sop') ? ' is-active' : '' ?>" href="sop.php">SOP</a>
+                <a class="sidebar__link" href="logout.php">Logout</a>
+            <?php else: ?>
             <?php if (!$isAccountsRole && !$isFranchiseOfficerRole && !$isAppointmentStaffRole): ?>
                 <a class="sidebar__link<?= ($activeNav === 'dashboard') ? ' is-active' : '' ?>" href="dashboard.php">Dashboard</a>
                 <?php if ($userRoleId === ROLE_SUPERADMIN || $userRoleId === ROLE_ADMIN): ?>
@@ -148,6 +165,7 @@ $appCssVer = is_file($appCssPath) ? (string) filemtime($appCssPath) : '1';
                 <?php endif; ?>
             <?php endif; ?>
             <a class="sidebar__link" href="logout.php">Logout</a>
+            <?php endif; ?>
             <?php if ($user && trim((string) ($user['full_name'] ?? '')) !== ''): ?>
                 <p class="sidebar__user-line"><?= e((string) $user['full_name']) ?> · <?= e((string) ($user['loginname'] ?? '')) ?></p>
             <?php endif; ?>

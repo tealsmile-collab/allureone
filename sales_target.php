@@ -9,7 +9,7 @@ require_not_franchise_officer_role();
 
 $user = current_user();
 $roleId = (int) ($user['role_id'] ?? 0);
-if (!in_array($roleId, [ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER], true)) {
+if (!in_array($roleId, [ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER, ROLE_BRANCH_OWNER], true)) {
     http_response_code(403);
     exit('Forbidden');
 }

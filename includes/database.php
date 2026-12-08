@@ -104,6 +104,7 @@ function allureone_ensure_roles(PDO $pdo): void
             [7, 'Accounts'],
             [8, 'Audit-Admin'],
             [9, 'Franchise Officer'],
+            [10, 'Branch Owner'],
         ];
         $st = $pdo->prepare(
             'INSERT INTO allureone_roles (id, RoleName, isActive) VALUES (?, ?, 1)

@@ -55,7 +55,7 @@ $selectedLabel = (new DateTime($monthStart, $tzNow))->format('d-m-Y') . ' - ' . 
                 </div>
             </div>
 
-            <label class="owner-dash__field">
+            <label class="owner-dash__field" id="owner-dash-branch-field">
                 <span>Branch</span>
                 <select id="owner-dash-branch" name="branch_id">
                     <option value="0">All Branches</option>
@@ -1618,17 +1618,41 @@ $selectedLabel = (new DateTime($monthStart, $tzNow))->format('d-m-Y') . ' - ' . 
       .then(function (json) {
         if (!json || !json.ok) return;
         var branches = json.branches || [];
+        var field = document.getElementById('owner-dash-branch-field');
+        var hideSelect = !!json.hide_branch_select || branches.length <= 1;
         var current = branchEl.value;
-        branchEl.innerHTML = '<option value="0">All Branches (' + (json.branch_count || branches.length) + ')</option>';
-        branches.forEach(function (b) {
-          var opt = document.createElement('option');
-          opt.value = String(b.branch_id);
-          opt.textContent = b.branch_name;
-          branchEl.appendChild(opt);
-        });
-        if (current) branchEl.value = current;
-        var allOpt = branchEl.querySelector('option[value="0"]');
-        if (allOpt) allOpt.textContent = 'All Branches (' + (json.branch_count || branches.length) + ')';
+        branchEl.innerHTML = '';
+        if (hideSelect) {
+          if (field) field.style.display = 'none';
+          var only = branches[0];
+          if (only) {
+            var onlyOpt = document.createElement('option');
+            onlyOpt.value = String(only.branch_id || json.default_branch_id || 0);
+            onlyOpt.textContent = only.branch_name || 'Branch';
+            onlyOpt.selected = true;
+            branchEl.appendChild(onlyOpt);
+          } else if (json.default_branch_id) {
+            var defOpt = document.createElement('option');
+            defOpt.value = String(json.default_branch_id);
+            defOpt.selected = true;
+            branchEl.appendChild(defOpt);
+          }
+        } else {
+          if (field) field.style.display = '';
+          if (json.show_all_option !== false) {
+            var allOpt = document.createElement('option');
+            allOpt.value = '0';
+            allOpt.textContent = 'All Branches (' + (json.branch_count || branches.length) + ')';
+            branchEl.appendChild(allOpt);
+          }
+          branches.forEach(function (b) {
+            var opt = document.createElement('option');
+            opt.value = String(b.branch_id);
+            opt.textContent = b.branch_name;
+            branchEl.appendChild(opt);
+          });
+          if (current) branchEl.value = current;
+        }
       })
       .finally(refreshAll);
   }

@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/bootstrap.php';
 require_once __DIR__ . '/includes/gift_helpers.php';
+require_once __DIR__ . '/includes/work_branch.php';
 require_login();
 require_not_accounts_role();
 require_not_franchise_officer_role();
@@ -12,14 +13,26 @@ set_time_limit(180);
 
 $user = current_user();
 $roleId = (int) ($user['role_id'] ?? 0);
-if (!in_array($roleId, [ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER], true)) {
+if (!in_array($roleId, [ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER, ROLE_BRANCH_OWNER], true)) {
     http_response_code(403);
     echo json_encode(['ok' => false, 'error' => 'Access denied.']);
     exit;
 }
 $canViewAllBranches = in_array($roleId, [ROLE_SUPERADMIN, ROLE_ADMIN], true);
 $userBranchId = isset($user['branch_id']) && (int) $user['branch_id'] > 0 ? (int) $user['branch_id'] : 0;
-if (!$canViewAllBranches && $userBranchId <= 0) {
+$branchOwnerIds = [];
+if ($roleId === ROLE_BRANCH_OWNER) {
+    foreach (array_keys(work_branch_options($user)) as $bid) {
+        $bid = (int) $bid;
+        if ($bid > 0) {
+            $branchOwnerIds[] = $bid;
+        }
+    }
+    if ($branchOwnerIds === []) {
+        echo json_encode(['ok' => false, 'error' => 'No branch linked to your account.']);
+        exit;
+    }
+} elseif (!$canViewAllBranches && $userBranchId <= 0) {
     echo json_encode(['ok' => false, 'error' => 'No branch linked to your account.']);
     exit;
 }
@@ -531,6 +544,16 @@ try {
             'SELECT id, business_name, locality, isDingg, enableSaleRecord, MonthlyTarget
              FROM allureone_branch WHERE isActive = 1 ORDER BY business_name ASC'
         );
+        $branches = $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+    } elseif ($roleId === ROLE_BRANCH_OWNER) {
+        $placeholders = implode(',', array_fill(0, count($branchOwnerIds), '?'));
+        $stmt = db()->prepare(
+            'SELECT id, business_name, locality, isDingg, enableSaleRecord, MonthlyTarget
+             FROM allureone_branch
+             WHERE isActive = 1 AND id IN (' . $placeholders . ')
+             ORDER BY business_name ASC'
+        );
+        $stmt->execute($branchOwnerIds);
         $branches = $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
     } else {
         $stmt = db()->prepare(

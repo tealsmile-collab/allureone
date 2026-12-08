@@ -5,6 +5,7 @@ require_once __DIR__ . '/bootstrap.php';
 require_once __DIR__ . '/includes/leads_helpers.php';
 require_once __DIR__ . '/includes/meta_ads.php';
 require_once __DIR__ . '/includes/gift_helpers.php';
+require_once __DIR__ . '/includes/work_branch.php';
 
 require_login();
 require_owner_dashboard_access();
@@ -56,10 +57,45 @@ function owner_dash_branch_label(array $branch): string
 }
 
 /**
+ * null = all active branches; list = Branch Owner assigned ids only.
+ *
+ * @return list<int>|null
+ */
+function owner_dash_allowed_branch_ids(?array $user = null): ?array
+{
+    $u = $user ?? current_user();
+    if (!is_array($u)) {
+        return [];
+    }
+    if ((int) ($u['role_id'] ?? 0) !== ROLE_BRANCH_OWNER) {
+        return null;
+    }
+    $ids = [];
+    foreach (array_keys(work_branch_options($u)) as $id) {
+        $id = (int) $id;
+        if ($id > 0) {
+            $ids[] = $id;
+        }
+    }
+
+    return $ids;
+}
+
+/**
  * @return list<array{branch_id:int,branch_name:string,locality:string,is_dingg:bool,enable_sale_record:bool}>
  */
 function owner_dash_list_branches(?int $onlyBranchId = null): array
 {
+    $allowedIds = owner_dash_allowed_branch_ids();
+    if ($allowedIds !== null && $allowedIds === []) {
+        return [];
+    }
+    if ($onlyBranchId !== null && $onlyBranchId > 0) {
+        if ($allowedIds !== null && !in_array($onlyBranchId, $allowedIds, true)) {
+            return [];
+        }
+    }
+
     $sql = 'SELECT id, business_name, locality, isDingg, enableSaleRecord
             FROM allureone_branch
             WHERE isActive = 1';
@@ -67,6 +103,14 @@ function owner_dash_list_branches(?int $onlyBranchId = null): array
     if ($onlyBranchId !== null && $onlyBranchId > 0) {
         $sql .= ' AND id = :id';
         $params['id'] = $onlyBranchId;
+    } elseif ($allowedIds !== null) {
+        $placeholders = [];
+        foreach ($allowedIds as $i => $id) {
+            $key = 'aid' . $i;
+            $placeholders[] = ':' . $key;
+            $params[$key] = $id;
+        }
+        $sql .= ' AND id IN (' . implode(',', $placeholders) . ')';
     }
     $sql .= ' ORDER BY locality ASC, business_name ASC';
     $st = db()->prepare($sql);
@@ -1163,6 +1207,16 @@ $startIn = trim((string) ($_GET['start'] ?? ''));
 $endIn = trim((string) ($_GET['end'] ?? ''));
 $branchId = isset($_GET['branch_id']) ? (int) $_GET['branch_id'] : 0;
 
+$allowedBranchIds = owner_dash_allowed_branch_ids();
+if ($allowedBranchIds !== null) {
+    if ($branchId > 0 && !in_array($branchId, $allowedBranchIds, true)) {
+        $branchId = 0;
+    }
+    if ($branchId <= 0 && count($allowedBranchIds) === 1) {
+        $branchId = (int) $allowedBranchIds[0];
+    }
+}
+
 $range = owner_dash_resolve_range($preset, $startIn, $endIn);
 if ($range === null) {
     $range = owner_dash_resolve_range('month', '', '');
@@ -1173,6 +1227,13 @@ $branches = owner_dash_list_branches($branchId > 0 ? $branchId : null);
 
 try {
     if ($action === 'bootstrap') {
+        $bootstrapBranches = owner_dash_list_branches(null);
+        $branchCount = count($bootstrapBranches);
+        $hideBranchSelect = $branchCount <= 1;
+        $defaultBranchId = 0;
+        if ($branchCount === 1) {
+            $defaultBranchId = (int) ($bootstrapBranches[0]['branch_id'] ?? 0);
+        }
         echo json_encode([
             'ok' => true,
             'today' => owner_dash_today_ymd(),
@@ -1184,8 +1245,11 @@ try {
                     'branch_id' => $b['branch_id'],
                     'branch_name' => $b['branch_name'],
                 ];
-            }, owner_dash_list_branches(null)),
-            'branch_count' => count(owner_dash_list_branches(null)),
+            }, $bootstrapBranches),
+            'branch_count' => $branchCount,
+            'hide_branch_select' => $hideBranchSelect,
+            'default_branch_id' => $defaultBranchId,
+            'show_all_option' => $allowedBranchIds === null || $branchCount > 1,
         ], JSON_UNESCAPED_UNICODE);
         exit;
     }

@@ -5,6 +5,44 @@ require_once __DIR__ . '/bootstrap.php';
 require_once __DIR__ . '/includes/work_branch.php';
 require_superadmin();
 
+/**
+ * Resolve BranchId + extra branches. Branch Owner must have at least one branch.
+ *
+ * @param list<mixed> $extraPosted
+ * @return array{ok:bool, branch_for_db:?int, extra:list<mixed>, error:string}
+ */
+function user_master_resolve_branch_owner_access(int $roleId, ?int $branchForDb, array $extraPosted): array
+{
+    $extra = $extraPosted;
+    if ($roleId !== ROLE_BRANCH_OWNER) {
+        return ['ok' => true, 'branch_for_db' => $branchForDb, 'extra' => $extra, 'error' => ''];
+    }
+
+    $selected = [];
+    if ($branchForDb !== null && $branchForDb > 0) {
+        $selected[(int) $branchForDb] = true;
+    }
+    foreach ($extraPosted as $raw) {
+        $id = (int) $raw;
+        if ($id > 0) {
+            $selected[$id] = true;
+        }
+    }
+    if ($selected === []) {
+        return [
+            'ok' => false,
+            'branch_for_db' => null,
+            'extra' => $extra,
+            'error' => 'Branch Owner must have at least one branch selected.',
+        ];
+    }
+    if ($branchForDb === null || $branchForDb <= 0) {
+        $branchForDb = (int) array_key_first($selected);
+    }
+
+    return ['ok' => true, 'branch_for_db' => $branchForDb, 'extra' => $extra, 'error' => ''];
+}
+
 $pdo = db();
 $userCols = $pdo->query(
     "SELECT COLUMN_NAME FROM information_schema.COLUMNS
@@ -168,6 +206,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                                 $message = 'Invalid role.';
                                 $messageType = 'error';
                             } else {
+                                $extraPosted = (isset($_POST['extra_branch_ids']) && is_array($_POST['extra_branch_ids']))
+                                    ? $_POST['extra_branch_ids']
+                                    : [];
+                                $branchAccess = user_master_resolve_branch_owner_access($roleId, $branchForDb, $extraPosted);
+                                if (!$branchAccess['ok']) {
+                                    $message = $branchAccess['error'];
+                                    $messageType = 'error';
+                                } else {
+                                    $branchForDb = $branchAccess['branch_for_db'];
+                                    $extraPosted = $branchAccess['extra'];
+                                }
+                            }
+                            if ($message === '') {
                                 try {
                                     if ($password !== '') {
                                         $hash = password_hash($password, PASSWORD_DEFAULT);
@@ -217,7 +268,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                                     work_branch_save(
                                         $userId,
                                         $branchForDb === null ? 0 : (int) $branchForDb,
-                                        (isset($_POST['extra_branch_ids']) && is_array($_POST['extra_branch_ids'])) ? $_POST['extra_branch_ids'] : []
+                                        $extraPosted
                                     );
                                     header('Location: user_master.php?msg=user_updated');
                                     exit;
@@ -276,43 +327,54 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $message = 'Invalid role.';
                     $messageType = 'error';
                 } else {
-                    $passwordForHash = $password !== '' ? $password : bin2hex(random_bytes(16));
-                    $hash = password_hash($passwordForHash, PASSWORD_DEFAULT);
-                    try {
-                        $ins = $pdo->prepare(
-                            'INSERT INTO allureone_users (loginname, password, FullName, MobileNo, EmailId, BranchId, RoleId, isactive, RecordSale, MetaConfig, GoogleAdsView, MetaAds, CrmSegments, BranchVisits)
-                             VALUES (:l, :p, :f, :m, :e, :b, :r, 1, :rs, :mc, :gav, :ma, :cs, :bv)'
-                        );
-                        $ins->execute([
-                            'l' => $loginname,
-                            'p' => $hash,
-                            'f' => $fullName,
-                            'm' => $mobileNo !== '' ? $mobileNo : null,
-                            'e' => $emailId !== '' ? $emailId : null,
-                            'b' => $branchForDb,
-                            'r' => $roleId,
-                            'rs' => $recordSale,
-                            'mc' => $metaConfig,
-                            'gav' => $googleAdsView,
-                            'ma' => $metaAds,
-                            'cs' => $crmSegments,
-                            'bv' => $branchVisits,
-                        ]);
-                        work_branch_save(
-                            (int) $pdo->lastInsertId(),
-                            $branchForDb === null ? 0 : (int) $branchForDb,
-                            (isset($_POST['extra_branch_ids']) && is_array($_POST['extra_branch_ids'])) ? $_POST['extra_branch_ids'] : []
-                        );
-                        header('Location: user_master.php?msg=user_created');
-                        exit;
-                    } catch (PDOException $e) {
-                        $dup = ($e->errorInfo[1] ?? null) === 1062;
-                        if ($dup || (string) $e->getCode() === '23000') {
-                            $message = 'Login name already exists.';
-                        } else {
-                            $message = 'Could not create user.';
-                        }
+                    $extraPosted = (isset($_POST['extra_branch_ids']) && is_array($_POST['extra_branch_ids']))
+                        ? $_POST['extra_branch_ids']
+                        : [];
+                    $branchAccess = user_master_resolve_branch_owner_access($roleId, $branchForDb, $extraPosted);
+                    if (!$branchAccess['ok']) {
+                        $message = $branchAccess['error'];
                         $messageType = 'error';
+                    } else {
+                        $branchForDb = $branchAccess['branch_for_db'];
+                        $extraPosted = $branchAccess['extra'];
+                        $passwordForHash = $password !== '' ? $password : bin2hex(random_bytes(16));
+                        $hash = password_hash($passwordForHash, PASSWORD_DEFAULT);
+                        try {
+                            $ins = $pdo->prepare(
+                                'INSERT INTO allureone_users (loginname, password, FullName, MobileNo, EmailId, BranchId, RoleId, isactive, RecordSale, MetaConfig, GoogleAdsView, MetaAds, CrmSegments, BranchVisits)
+                                 VALUES (:l, :p, :f, :m, :e, :b, :r, 1, :rs, :mc, :gav, :ma, :cs, :bv)'
+                            );
+                            $ins->execute([
+                                'l' => $loginname,
+                                'p' => $hash,
+                                'f' => $fullName,
+                                'm' => $mobileNo !== '' ? $mobileNo : null,
+                                'e' => $emailId !== '' ? $emailId : null,
+                                'b' => $branchForDb,
+                                'r' => $roleId,
+                                'rs' => $recordSale,
+                                'mc' => $metaConfig,
+                                'gav' => $googleAdsView,
+                                'ma' => $metaAds,
+                                'cs' => $crmSegments,
+                                'bv' => $branchVisits,
+                            ]);
+                            work_branch_save(
+                                (int) $pdo->lastInsertId(),
+                                $branchForDb === null ? 0 : (int) $branchForDb,
+                                $extraPosted
+                            );
+                            header('Location: user_master.php?msg=user_created');
+                            exit;
+                        } catch (PDOException $e) {
+                            $dup = ($e->errorInfo[1] ?? null) === 1062;
+                            if ($dup || (string) $e->getCode() === '23000') {
+                                $message = 'Login name already exists.';
+                            } else {
+                                $message = 'Could not create user.';
+                            }
+                            $messageType = 'error';
+                        }
                     }
                 }
             }
@@ -436,8 +498,8 @@ require __DIR__ . '/includes/layout_start.php';
                     <?php endforeach; ?>
                 </select>
             </div>
-            <div class="form__row">
-                <span class="hint">Leads, CRM, and Expense locations</span>
+            <div class="form__row" data-branch-access-row>
+                <span class="hint" data-branch-access-hint>Leads, CRM, and Expense locations</span>
                 <div class="user-branch-access">
                     <?php foreach ($branchesActive as $b): ?>
                         <?php $accessBranchId = (int) $b['id']; ?>
@@ -450,7 +512,7 @@ require __DIR__ . '/includes/layout_start.php';
             </div>
             <div class="form__row">
                 <label for="edit_role_id">Role</label>
-                <select id="edit_role_id" name="role_id" required>
+                <select id="edit_role_id" name="role_id" required data-branch-owner-role>
                     <?php foreach ($rolesAll as $r): ?>
                         <option value="<?= (int) $r['id'] ?>"
                             <?= ((int) ($editRow['RoleId'] ?? 0) === (int) $r['id']) ? ' selected' : '' ?>>
@@ -572,8 +634,8 @@ $newUserOpen = (!$editId && ($_SERVER['REQUEST_METHOD'] === 'POST') && (($_POST[
                     <?php endforeach; ?>
                 </select>
             </div>
-            <div class="form__row">
-                <span class="hint">Leads, CRM, and Expense locations</span>
+            <div class="form__row" data-branch-access-row>
+                <span class="hint" data-branch-access-hint>Leads, CRM, and Expense locations</span>
                 <div class="user-branch-access">
                     <?php
                     $createAccessBranchIds = [];
@@ -600,7 +662,7 @@ $newUserOpen = (!$editId && ($_SERVER['REQUEST_METHOD'] === 'POST') && (($_POST[
             </div>
             <div class="form__row">
                 <label for="role_id">Role</label>
-                <select id="role_id" name="role_id" required>
+                <select id="role_id" name="role_id" required data-branch-owner-role>
                     <option value="">— Select —</option>
                     <?php foreach ($roles as $r): ?>
                         <option value="<?= (int) $r['id'] ?>"
@@ -947,6 +1009,38 @@ $newUserOpen = (!$editId && ($_SERVER['REQUEST_METHOD'] === 'POST') && (($_POST[
     }
 
     document.querySelectorAll('[data-password-gen]').forEach(bindPasswordGen);
+
+    var branchOwnerRoleId = <?= (int) ROLE_BRANCH_OWNER ?>;
+    function syncBranchOwnerAccess(form) {
+        if (!form) return;
+        var roleEl = form.querySelector('[data-branch-owner-role]');
+        var hint = form.querySelector('[data-branch-access-hint]');
+        var branchEl = form.querySelector('select[name="branch_id"]');
+        if (!roleEl || !hint) return;
+        var isOwner = String(roleEl.value) === String(branchOwnerRoleId);
+        hint.textContent = isOwner
+            ? 'Branches (required for Branch Owner — select one or more)'
+            : 'Leads, CRM, and Expense locations';
+        if (branchEl) {
+            branchEl.required = isOwner;
+        }
+    }
+    document.querySelectorAll('form.form').forEach(function (form) {
+        var roleEl = form.querySelector('[data-branch-owner-role]');
+        if (!roleEl) return;
+        roleEl.addEventListener('change', function () { syncBranchOwnerAccess(form); });
+        form.addEventListener('submit', function (ev) {
+            if (String(roleEl.value) !== String(branchOwnerRoleId)) return;
+            var branchEl = form.querySelector('select[name="branch_id"]');
+            var checks = form.querySelectorAll('input[name="extra_branch_ids[]"]:checked');
+            var hasBranch = (branchEl && branchEl.value) || checks.length > 0;
+            if (!hasBranch) {
+                ev.preventDefault();
+                alert('Branch Owner must have at least one branch selected.');
+            }
+        });
+        syncBranchOwnerAccess(form);
+    });
 })();
 </script>
 

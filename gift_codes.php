@@ -11,7 +11,7 @@ $userRoleId = (int) ($user['role_id'] ?? 0);
 $userBranchId = (int) ($user['branch_id'] ?? 0);
 $canGiftMonthlySummaryAll = in_array($userRoleId, [ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_ACCOUNTS], true);
 $canUndoDinggMovement = in_array($userRoleId, [ROLE_SUPERADMIN, ROLE_ADMIN], true);
-$canGiftMonthlySummaryManager = ($userRoleId === ROLE_MANAGER);
+$canGiftMonthlySummaryManager = ($userRoleId === ROLE_MANAGER || $userRoleId === ROLE_BRANCH_OWNER);
 $showGiftMonthlySummary = $canGiftMonthlySummaryAll || $canGiftMonthlySummaryManager;
 $summaryNowIst = new DateTime('now', new DateTimeZone('Asia/Kolkata'));
 $summaryCurYear = (int) $summaryNowIst->format('Y');

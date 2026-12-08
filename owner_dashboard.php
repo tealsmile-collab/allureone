@@ -46,6 +46,7 @@ $selectedLabel = (new DateTime($monthStart, $tzNow))->format('d-m-Y') . ' - ' . 
                         </div>
                         <button type="button" class="owner-date__nav-btn" id="owner-cal-next" aria-label="Next month">›</button>
                     </div>
+                    <p class="owner-date__hint" id="owner-date-hint" hidden>Select a start date, then an end date (max 6 months).</p>
                     <div class="owner-date__calendars" id="owner-date-calendars"></div>
                     <div class="owner-date__popover-actions">
                         <button type="button" class="btn btn--ghost" id="owner-date-cancel">Cancel</button>
@@ -435,6 +436,14 @@ $selectedLabel = (new DateTime($monthStart, $tzNow))->format('d-m-Y') . ' - ' . 
   padding: 0.3rem 0.45rem;
   background: #fff;
 }
+.owner-date__hint {
+  margin: 0 0 0.55rem;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+.owner-date__hint.is-error {
+  color: #b42318;
+}
 .owner-date__calendars {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -820,6 +829,8 @@ $selectedLabel = (new DateTime($monthStart, $tzNow))->format('d-m-Y') . ' - ' . 
   var draftStart = startEl.value;
   var draftEnd = endEl.value;
   var picking = null;
+  var MAX_CUSTOM_MONTHS = 6;
+  var dateHintEl = document.getElementById('owner-date-hint');
 
   function pad(n) { return n < 10 ? '0' + n : String(n); }
   function toYmd(d) {
@@ -854,6 +865,32 @@ $selectedLabel = (new DateTime($monthStart, $tzNow))->format('d-m-Y') . ' - ' . 
   }
   function endOfMonth(d) {
     return new Date(d.getFullYear(), d.getMonth() + 1, 0);
+  }
+  /** Inclusive max end date for a custom start (start + N months − 1 day). */
+  function maxCustomEndYmd(startYmd) {
+    var a = parseYmd(startYmd);
+    if (!a) return startYmd;
+    var maxEnd = new Date(a.getFullYear(), a.getMonth() + MAX_CUSTOM_MONTHS, a.getDate());
+    maxEnd.setDate(maxEnd.getDate() - 1);
+    return toYmd(maxEnd);
+  }
+  function isCustomRangeAllowed(startYmd, endYmd) {
+    if (!startYmd || !endYmd || startYmd > endYmd) return false;
+    return endYmd <= maxCustomEndYmd(startYmd);
+  }
+  function setDateHint(text, isError) {
+    if (!dateHintEl) return;
+    if (!text) {
+      dateHintEl.hidden = presetEl.value !== 'custom';
+      dateHintEl.textContent = presetEl.value === 'custom'
+        ? 'Select a start date, then an end date (max 6 months).'
+        : '';
+      dateHintEl.classList.toggle('is-error', false);
+      return;
+    }
+    dateHintEl.hidden = false;
+    dateHintEl.textContent = text;
+    dateHintEl.classList.toggle('is-error', !!isError);
   }
   function resolveRangeForPreset(preset, anchorYmd) {
     var d = parseYmd(anchorYmd) || new Date();
@@ -977,6 +1014,14 @@ $selectedLabel = (new DateTime($monthStart, $tzNow))->format('d-m-Y') . ' - ' . 
   function renderCalendars() {
     calendarsEl.innerHTML = '';
     var dual = presetEl.value === 'custom';
+    if (dateHintEl) {
+      dateHintEl.hidden = !dual && !dateHintEl.classList.contains('is-error');
+      if (dual && !dateHintEl.classList.contains('is-error')) {
+        dateHintEl.textContent = picking === 'end'
+          ? 'Now select an end date (max 6 months from start).'
+          : 'Select a start date, then an end date (max 6 months).';
+      }
+    }
     calendarsEl.appendChild(buildMonthGrid(viewYear, viewMonth));
     if (dual) {
       var next = new Date(viewYear, viewMonth + 1, 1);
@@ -1016,20 +1061,36 @@ $selectedLabel = (new DateTime($monthStart, $tzNow))->format('d-m-Y') . ' - ' . 
       commitDraft(true);
       return;
     }
-    if (!picking || !draftStart || (draftStart && draftEnd && picking === 'done')) {
+
+    // Custom range: click start, then end (any dates, max 6 months).
+    if (!picking || picking === 'done') {
       draftStart = ymd;
       draftEnd = ymd;
       picking = 'end';
-    } else {
-      if (ymd < draftStart) {
-        draftEnd = draftStart;
-        draftStart = ymd;
-      } else {
-        draftEnd = ymd;
-      }
-      picking = 'done';
+      selectedLabel.textContent = rangeLabel(draftStart, draftEnd);
+      setDateHint('Now select an end date (max 6 months from start).', false);
+      renderCalendars();
+      return;
     }
+    var nextStart = draftStart;
+    var nextEnd = ymd;
+    if (ymd < draftStart) {
+      nextEnd = draftStart;
+      nextStart = ymd;
+    }
+    if (!isCustomRangeAllowed(nextStart, nextEnd)) {
+      setDateHint('Range cannot exceed 6 months. Pick an earlier end date.', true);
+      renderCalendars();
+      return;
+    }
+    draftStart = nextStart;
+    draftEnd = nextEnd;
+    picking = 'done';
+    selectedLabel.textContent = rangeLabel(draftStart, draftEnd);
+    setDateHint('', false);
     renderCalendars();
+    // Commit immediately after a valid end date so the range sticks.
+    commitDraft(true);
   }
 
   function syncDraftToViewedMonth() {
@@ -1048,6 +1109,7 @@ $selectedLabel = (new DateTime($monthStart, $tzNow))->format('d-m-Y') . ' - ' . 
     viewYear = d.getFullYear();
     viewMonth = d.getMonth();
     fillMonthYearSelects();
+    setDateHint('', false);
     renderCalendars();
     popover.hidden = false;
     selectedBtn.setAttribute('aria-expanded', 'true');
@@ -1056,9 +1118,23 @@ $selectedLabel = (new DateTime($monthStart, $tzNow))->format('d-m-Y') . ' - ' . 
   function closePopover() {
     popover.hidden = true;
     selectedBtn.setAttribute('aria-expanded', 'false');
+    if (dateHintEl) {
+      dateHintEl.hidden = true;
+      dateHintEl.classList.remove('is-error');
+    }
   }
 
   function commitDraft(andRefresh) {
+    if (presetEl.value === 'custom') {
+      if (!draftStart || !draftEnd || draftStart > draftEnd) {
+        setDateHint('Select a valid start and end date.', true);
+        return;
+      }
+      if (!isCustomRangeAllowed(draftStart, draftEnd)) {
+        setDateHint('Custom range cannot exceed 6 months.', true);
+        return;
+      }
+    }
     startEl.value = draftStart;
     endEl.value = draftEnd;
     updateSelectedLabel();
@@ -1572,7 +1648,9 @@ $selectedLabel = (new DateTime($monthStart, $tzNow))->format('d-m-Y') . ' - ' . 
         updateSelectedLabel();
         refreshAll();
       } else {
+        // Fresh custom pick: keep current dates as preview, require start→end clicks.
         picking = null;
+        setDateHint('Select a start date, then an end date (max 6 months).', false);
         openPopover();
       }
     });
@@ -1614,7 +1692,12 @@ $selectedLabel = (new DateTime($monthStart, $tzNow))->format('d-m-Y') . ' - ' . 
   });
   document.addEventListener('click', function (e) {
     var root = document.getElementById('owner-date');
-    if (!popover.hidden && root && !root.contains(e.target)) closePopover();
+    if (popover.hidden || !root) return;
+    // Calendar re-render detaches the clicked day node; don't treat that as an outside click
+    // or the popover closes before the custom range can be applied.
+    var t = e.target;
+    if (!t || (t.isConnected === false)) return;
+    if (!root.contains(t)) closePopover();
   });
 
   form.addEventListener('submit', function (e) {

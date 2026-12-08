@@ -341,6 +341,39 @@ function owner_dash_fetch_sales_report_for_branch(
 /**
  * @return array{0:string,1:string}|null [startYmd, endYmd]
  */
+/**
+ * Max inclusive end date for a custom range start (start + 6 months − 1 day).
+ */
+function owner_dash_custom_range_max_end(string $startYmd): ?string
+{
+    try {
+        $tz = new DateTimeZone('Asia/Kolkata');
+        $start = new DateTime($startYmd . ' 00:00:00', $tz);
+        $maxEnd = (clone $start)->modify('+6 months')->modify('-1 day');
+
+        return $maxEnd->format('Y-m-d');
+    } catch (Throwable $e) {
+        return null;
+    }
+}
+
+/**
+ * Dingg range_type: use month only for a full single calendar month, else custom.
+ */
+function owner_dash_dingg_range_type(string $start, string $end): string
+{
+    try {
+        $tz = new DateTimeZone('Asia/Kolkata');
+        $s = new DateTime($start . ' 00:00:00', $tz);
+        $monthStart = (clone $s)->modify('first day of this month')->format('Y-m-d');
+        $monthEnd = (clone $s)->modify('last day of this month')->format('Y-m-d');
+
+        return ($start === $monthStart && $end === $monthEnd) ? 'month' : 'custom';
+    } catch (Throwable $e) {
+        return 'custom';
+    }
+}
+
 function owner_dash_resolve_range(string $preset, string $start, string $end): ?array
 {
     $today = owner_dash_today_ymd();
@@ -352,6 +385,13 @@ function owner_dash_resolve_range(string $preset, string $start, string $end): ?
             && preg_match('/^\d{4}-\d{2}-\d{2}$/', $end) === 1
             && $start <= $end
         ) {
+            if ($preset === 'custom') {
+                $maxEnd = owner_dash_custom_range_max_end($start);
+                if ($maxEnd === null || $end > $maxEnd) {
+                    return null;
+                }
+            }
+
             return [$start, $end];
         }
 
@@ -394,6 +434,10 @@ function owner_dash_resolve_range(string $preset, string $start, string $end): ?
                 return null;
             }
             if ($start > $end) {
+                return null;
+            }
+            $maxEnd = owner_dash_custom_range_max_end($start);
+            if ($maxEnd === null || $end > $maxEnd) {
                 return null;
             }
 
@@ -556,7 +600,7 @@ function owner_dash_unique_customers(array $branches, string $start, string $end
             continue;
         }
         $bid = (int) $branch['branch_id'];
-        $res = owner_dash_fetch_sales_report_for_branch($bid, 'customer_visits', $start, $end, 'month');
+        $res = owner_dash_fetch_sales_report_for_branch($bid, 'customer_visits', $start, $end, owner_dash_dingg_range_type($start, $end));
         if (!$res['ok']) {
             $errors[] = $branch['branch_name'] . ': ' . (string) ($res['error'] ?? 'failed');
             continue;
@@ -635,7 +679,7 @@ function owner_dash_service_performance(array $branches, string $start, string $
             continue;
         }
         $bid = (int) $branch['branch_id'];
-        $res = owner_dash_fetch_sales_report_for_branch($bid, 'by_service', $start, $end, 'month');
+        $res = owner_dash_fetch_sales_report_for_branch($bid, 'by_service', $start, $end, owner_dash_dingg_range_type($start, $end));
         if (!$res['ok']) {
             $errors[] = $branch['branch_name'] . ': ' . (string) ($res['error'] ?? 'failed');
             continue;
@@ -747,7 +791,7 @@ function owner_dash_therapist_performance(array $branches, string $start, string
     }
 
     $bid = (int) $branch['branch_id'];
-    $perfRes = owner_dash_fetch_sales_report_for_branch($bid, 'staff_performance_summary', $start, $end, 'month');
+    $perfRes = owner_dash_fetch_sales_report_for_branch($bid, 'staff_performance_summary', $start, $end, owner_dash_dingg_range_type($start, $end));
     if (!$perfRes['ok']) {
         return $empty + ['error' => trim((string) ($perfRes['error'] ?? 'Could not load therapist performance'))];
     }

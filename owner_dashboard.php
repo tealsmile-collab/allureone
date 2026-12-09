@@ -88,16 +88,6 @@ $selectedLabel = (new DateTime($monthStart, $tzNow))->format('d-m-Y') . ' - ' . 
                 <p class="owner-metric__delta" id="metric-customers-delta"></p>
             </div>
         </article>
-        <article class="owner-metric owner-section is-loading" data-section="leads">
-            <div class="owner-section__loader" aria-hidden="false">
-                <div class="owner-dash__spinner" role="status" aria-label="Loading leads"></div>
-            </div>
-            <div class="owner-section__body" hidden>
-                <p class="owner-metric__label">Leads &amp; Inquiries</p>
-                <p class="owner-metric__value" id="metric-leads">—</p>
-                <p class="owner-metric__delta" id="metric-leads-delta"></p>
-            </div>
-        </article>
         <article class="owner-metric owner-section is-loading" data-section="services">
             <div class="owner-section__loader" aria-hidden="false">
                 <div class="owner-dash__spinner" role="status" aria-label="Loading services"></div>
@@ -528,7 +518,7 @@ $selectedLabel = (new DateTime($monthStart, $tzNow))->format('d-m-Y') . ' - ' . 
 }
 .owner-dash__metrics {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 0.85rem;
 }
 .owner-other-sub {
@@ -1371,8 +1361,6 @@ $selectedLabel = (new DateTime($monthStart, $tzNow))->format('d-m-Y') . ' - ' . 
   }
 
   function renderLeads(payload) {
-    document.getElementById('metric-leads').textContent = intFmt(payload.total || 0);
-    setDelta(document.getElementById('metric-leads-delta'), payload.growth_pct);
     document.getElementById('leads-total-big').textContent = intFmt(payload.total || 0);
     var delta = document.getElementById('leads-total-delta');
     setDelta(delta, payload.growth_pct);

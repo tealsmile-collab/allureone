@@ -67,28 +67,28 @@ $selectedLabel = (new DateTime($monthStart, $tzNow))->format('d-m-Y') . ' - ' . 
 
     <p class="owner-dash__status" id="owner-dash-status" aria-live="polite"></p>
 
-    <section class="owner-dash__metrics owner-dash__collapsible" aria-label="Key metrics">
+    <section class="owner-dash__metrics" aria-label="Key metrics">
         <article class="owner-metric owner-section is-loading" data-section="revenue">
             <div class="owner-section__loader" aria-hidden="false">
                 <div class="owner-dash__spinner" role="status" aria-label="Loading revenue"></div>
             </div>
-            <div class="owner-section__body" hidden>
-                <p class="owner-metric__label">Total Revenue</p>
-                <p class="owner-metric__value" id="metric-revenue">—</p>
-                <p class="owner-metric__delta" id="metric-revenue-delta"></p>
+            <div class="owner-section__body owner-metric__split" hidden>
+                <div class="owner-metric__primary">
+                    <p class="owner-metric__label">Total Revenue</p>
+                    <p class="owner-metric__value" id="metric-revenue">—</p>
+                    <p class="owner-metric__delta" id="metric-revenue-delta"></p>
+                </div>
+                <div class="owner-metric__today" id="owner-sale-today" hidden>
+                    <p class="owner-metric__label">
+                        <button type="button" class="owner-sale-today-link" id="owner-sale-today-open" title="View day-wise sale">Sale</button>
+                        Today <span class="owner-metric__date" id="owner-sale-today-date"></span>
+                    </p>
+                    <p class="owner-metric__value" id="metric-sale-today">—</p>
+                    <p class="owner-metric__delta" id="metric-sale-today-note"></p>
+                </div>
             </div>
         </article>
-        <article class="owner-metric owner-section is-loading" data-section="unique_customers">
-            <div class="owner-section__loader" aria-hidden="false">
-                <div class="owner-dash__spinner" role="status" aria-label="Loading customers"></div>
-            </div>
-            <div class="owner-section__body" hidden>
-                <p class="owner-metric__label">Unique Customers</p>
-                <p class="owner-metric__value" id="metric-customers">—</p>
-                <p class="owner-metric__delta" id="metric-customers-delta"></p>
-            </div>
-        </article>
-        <article class="owner-metric owner-section is-loading" data-section="services">
+        <article class="owner-metric owner-section is-loading owner-dash__collapsible" data-section="services">
             <div class="owner-section__loader" aria-hidden="false">
                 <div class="owner-dash__spinner" role="status" aria-label="Loading services"></div>
             </div>
@@ -96,6 +96,36 @@ $selectedLabel = (new DateTime($monthStart, $tzNow))->format('d-m-Y') . ' - ' . 
                 <p class="owner-metric__label">Service Revenue</p>
                 <p class="owner-metric__value" id="metric-services">—</p>
                 <p class="owner-metric__delta" id="metric-services-note">From by-service report</p>
+            </div>
+        </article>
+    </section>
+
+    <section class="owner-sale-month" id="owner-sale-month-section" hidden>
+        <article class="card" id="owner-sale-month-card">
+            <div class="owner-sale-month__toolbar">
+                <button type="button" class="btn btn--ghost" id="owner-sale-month-back">← Back</button>
+                <strong class="owner-sale-month__heading" id="owner-sale-month-heading">Monthly sale</strong>
+            </div>
+            <div class="card__body">
+                <div class="owner-sale-month__loader" id="owner-sale-month-loader" hidden>
+                    <div class="owner-dash__spinner" role="status" aria-label="Loading day-wise sale"></div>
+                    <p>Loading day-wise sale…</p>
+                </div>
+                <p class="owner-chart-empty" id="owner-sale-month-empty" hidden>No sale data for this month.</p>
+                <p class="main__meta" id="owner-sale-month-error" hidden></p>
+                <div class="table-wrap" id="owner-sale-month-table-wrap" hidden>
+                    <table class="data owner-sale-month-table" id="owner-sale-month-table">
+                        <thead>
+                            <tr>
+                                <th scope="col">Date</th>
+                                <th scope="col">Total sale (₹)</th>
+                                <th scope="col">Membership (₹)</th>
+                                <th scope="col">Services (₹)</th>
+                            </tr>
+                        </thead>
+                        <tbody id="owner-sale-month-body"></tbody>
+                    </table>
+                </div>
             </div>
         </article>
     </section>
@@ -134,7 +164,7 @@ $selectedLabel = (new DateTime($monthStart, $tzNow))->format('d-m-Y') . ' - ' . 
         </article>
     </section>
 
-    <section class="owner-dash__bottom">
+    <section class="owner-dash__bottom owner-dash__collapsible">
         <article class="card owner-leads-card owner-section is-loading" data-section="leads" id="owner-leads-card">
             <div class="card__head owner-leads-card__head">
                 <span id="owner-leads-card-title">Leads &amp; Inquiries (All Channels)</span>
@@ -158,7 +188,7 @@ $selectedLabel = (new DateTime($monthStart, $tzNow))->format('d-m-Y') . ' - ' . 
                             <div>
                                 <strong>Meta Ad</strong>
                                 <p id="leads-meta-count">—</p>
-                                <p class="owner-lead-source__converted">Converted: <span id="leads-meta-converted">—</span> · <span id="leads-meta-converted-amount">—</span></p>
+                                <p class="owner-lead-source__converted">Converted: <span id="leads-meta-converted-amount">—</span> (<span id="leads-meta-converted">—</span>)</p>
                             </div>
                         </button>
                         <div class="owner-lead-source">
@@ -168,7 +198,7 @@ $selectedLabel = (new DateTime($monthStart, $tzNow))->format('d-m-Y') . ' - ' . 
                             <div>
                                 <strong>Google <span class="owner-lead-source__hint">(Organic)</span></strong>
                                 <p id="leads-google-count">—</p>
-                                <p class="owner-lead-source__converted">Converted: <span id="leads-google-converted">—</span> · <span id="leads-google-converted-amount">—</span></p>
+                                <p class="owner-lead-source__converted">Converted: <span id="leads-google-converted-amount">—</span> (<span id="leads-google-converted">—</span>)</p>
                             </div>
                         </div>
                     </div>
@@ -230,19 +260,19 @@ $selectedLabel = (new DateTime($monthStart, $tzNow))->format('d-m-Y') . ' - ' . 
 
     <section class="owner-dash__therapists owner-dash__collapsible" id="owner-therapists-section" hidden>
         <article class="card owner-section" data-section="therapists" id="owner-therapists-card">
-            <div class="card__head"><span>Therapist Performance</span></div>
+            <div class="card__head"><span>Staff Performance</span></div>
             <div class="owner-section__loader" aria-hidden="true">
-                <div class="owner-dash__spinner" role="status" aria-label="Loading therapist performance"></div>
-                <p>Loading therapist performance…</p>
+                <div class="owner-dash__spinner" role="status" aria-label="Loading staff performance"></div>
+                <p>Loading staff performance…</p>
             </div>
             <div class="card__body owner-section__body">
-                <p class="owner-chart-empty" id="owner-therapists-empty" hidden>No therapist services for this range.</p>
+                <p class="owner-chart-empty" id="owner-therapists-empty" hidden>No staff services for this range.</p>
                 <p class="main__meta" id="owner-therapists-error" hidden></p>
                 <div class="table-wrap" id="owner-therapists-table-wrap" hidden>
                     <table class="data leads-summary-table" id="owner-therapists-table">
                         <thead>
                             <tr>
-                                <th scope="col">Therapist</th>
+                                <th scope="col">Staff</th>
                                 <th scope="col">Service count</th>
                                 <th scope="col">Amount</th>
                             </tr>
@@ -518,7 +548,7 @@ $selectedLabel = (new DateTime($monthStart, $tzNow))->format('d-m-Y') . ' - ' . 
 }
 .owner-dash__metrics {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0.85rem;
 }
 .owner-other-sub {
@@ -546,6 +576,30 @@ $selectedLabel = (new DateTime($monthStart, $tzNow))->format('d-m-Y') . ' - ' . 
   border-radius: var(--radius);
   box-shadow: var(--shadow);
   padding: 1rem 1.1rem;
+}
+.owner-metric__split {
+  display: flex;
+  align-items: stretch;
+  gap: 1rem;
+  padding: 0;
+}
+.owner-metric__primary {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.owner-metric__today {
+  flex: 0 0 auto;
+  min-width: 9.5rem;
+  padding-left: 1rem;
+  border-left: 1px solid var(--border);
+  text-align: right;
+}
+.owner-metric__date {
+  display: inline;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--muted);
 }
 .owner-metric__label {
   margin: 0;
@@ -678,11 +732,94 @@ $selectedLabel = (new DateTime($monthStart, $tzNow))->format('d-m-Y') . ' - ' . 
 .owner-dash.is-meta-drilldown .owner-dash__collapsible {
   display: none !important;
 }
+.owner-dash.is-meta-drilldown .owner-dash__metrics {
+  display: none !important;
+}
 .owner-dash.is-meta-drilldown .owner-dash__bottom {
   grid-template-columns: 1fr;
 }
 .owner-dash.is-meta-drilldown #owner-leads-overview {
   display: none;
+}
+.owner-sale-today-link {
+  appearance: none;
+  border: 0;
+  background: none;
+  padding: 0;
+  margin: 0;
+  font: inherit;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #244a73;
+  text-decoration: underline;
+  text-underline-offset: 0.12em;
+  cursor: pointer;
+}
+.owner-sale-today-link:hover,
+.owner-sale-today-link:focus-visible {
+  color: #12263a;
+}
+.owner-sale-month {
+  margin: 0 0 1rem;
+}
+.owner-sale-month__toolbar {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.85rem 1.1rem 0;
+  flex-wrap: wrap;
+}
+.owner-sale-month__heading {
+  font-size: 1rem;
+  font-weight: 700;
+  color: #12263a;
+}
+.owner-sale-month__loader {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  color: var(--muted);
+  margin: 0 0 0.75rem;
+}
+.owner-sale-month__loader[hidden] {
+  display: none !important;
+}
+.owner-sale-month-table {
+  table-layout: fixed;
+  width: 100%;
+}
+.owner-sale-month-table th,
+.owner-sale-month-table td {
+  white-space: nowrap;
+}
+.owner-sale-month-table th:first-child,
+.owner-sale-month-table td:first-child {
+  text-align: left;
+  width: 28%;
+}
+.owner-sale-month-table th:not(:first-child),
+.owner-sale-month-table td:not(:first-child) {
+  text-align: right;
+}
+.owner-dash.is-sale-drilldown .owner-dash__collapsible {
+  display: none !important;
+}
+.owner-dash.is-sale-drilldown .owner-dash__metrics {
+  grid-template-columns: 1fr;
+}
+.owner-dash.is-sale-drilldown .owner-metric__primary {
+  display: none;
+}
+.owner-dash.is-sale-drilldown .owner-metric__today {
+  border-left: 0;
+  padding-left: 0;
+  text-align: left;
+  min-width: 0;
+  width: 100%;
+}
+.owner-dash.is-sale-drilldown #owner-sale-month-section {
+  display: block !important;
 }
 .owner-leads-card__head {
   display: flex;
@@ -788,6 +925,18 @@ $selectedLabel = (new DateTime($monthStart, $tzNow))->format('d-m-Y') . ' - ' . 
 @media (max-width: 640px) {
   .owner-dash__metrics { grid-template-columns: 1fr; }
   .owner-leads-sources { grid-template-columns: 1fr; }
+  .owner-metric__split {
+    flex-direction: column;
+    gap: 0.75rem;
+  }
+  .owner-metric__today {
+    padding-left: 0;
+    padding-top: 0.75rem;
+    border-left: 0;
+    border-top: 1px solid var(--border);
+    text-align: left;
+    min-width: 0;
+  }
 }
 </style>
 
@@ -1187,12 +1336,185 @@ $selectedLabel = (new DateTime($monthStart, $tzNow))->format('d-m-Y') . ' - ' . 
     });
   }
 
+  function formatYmdDisplay(ymd) {
+    if (!ymd || ymd.length < 10) return '';
+    return ymd.slice(8, 10) + '-' + ymd.slice(5, 7) + '-' + ymd.slice(0, 4);
+  }
+
+  var saleMonthSection = document.getElementById('owner-sale-month-section');
+  var saleMonthHeading = document.getElementById('owner-sale-month-heading');
+  var saleMonthLoader = document.getElementById('owner-sale-month-loader');
+  var saleMonthEmpty = document.getElementById('owner-sale-month-empty');
+  var saleMonthError = document.getElementById('owner-sale-month-error');
+  var saleMonthWrap = document.getElementById('owner-sale-month-table-wrap');
+  var saleMonthBody = document.getElementById('owner-sale-month-body');
+  var saleMonthBack = document.getElementById('owner-sale-month-back');
+  var saleTodayOpen = document.getElementById('owner-sale-today-open');
+  var saleMonthLoading = false;
+
+  function formatSaleMonthAmount(val) {
+    if (val === null || val === undefined || val === '') return '—';
+    var n = Number(val);
+    if (!isFinite(n)) return '—';
+    return Math.round(n).toLocaleString('en-IN', { maximumFractionDigits: 0 });
+  }
+
+  function formatSaleMonthDate(ymd) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(ymd || ''))) return String(ymd || '');
+    var parts = String(ymd).split('-');
+    var d = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+    if (isNaN(d.getTime())) return String(ymd);
+    return d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+  }
+
+  function setSaleDrilldown(open) {
+    if (!dashRoot) return;
+    if (open && dashRoot.classList.contains('is-meta-drilldown')) {
+      setMetaDrilldown(false);
+    }
+    dashRoot.classList.toggle('is-sale-drilldown', open);
+    if (saleMonthSection) saleMonthSection.hidden = !open;
+    if (!open) {
+      if (saleMonthBody) saleMonthBody.innerHTML = '';
+      if (saleMonthEmpty) saleMonthEmpty.hidden = true;
+      if (saleMonthError) {
+        saleMonthError.hidden = true;
+        saleMonthError.textContent = '';
+      }
+      if (saleMonthWrap) saleMonthWrap.hidden = true;
+      if (saleMonthLoader) saleMonthLoader.hidden = true;
+    }
+  }
+
+  function renderSaleMonthRows(payload) {
+    var rows = (payload && payload.rows) || [];
+    var branchName = (payload && payload.branch_name) || 'Branch';
+    var monthLabel = (payload && payload.month_label) || '';
+    if (saleMonthHeading) {
+      saleMonthHeading.textContent = monthLabel
+        ? (branchName + ' — ' + monthLabel)
+        : (branchName + ' — monthly sale');
+    }
+    if (!saleMonthBody) return;
+    if (rows.length === 0) {
+      saleMonthBody.innerHTML = '';
+      if (saleMonthEmpty) saleMonthEmpty.hidden = false;
+      if (saleMonthWrap) saleMonthWrap.hidden = true;
+      return;
+    }
+    if (saleMonthEmpty) saleMonthEmpty.hidden = true;
+    var html = '';
+    var totalSale = 0;
+    var totalMembership = 0;
+    var totalServices = 0;
+    var hasSale = false;
+    var hasMembership = false;
+    var hasServices = false;
+    rows.forEach(function (row) {
+      row = row || {};
+      if (row.total_sale !== null && row.total_sale !== undefined && row.total_sale !== '') {
+        totalSale += Number(row.total_sale) || 0;
+        hasSale = true;
+      }
+      if (row.membership !== null && row.membership !== undefined && row.membership !== '') {
+        totalMembership += Number(row.membership) || 0;
+        hasMembership = true;
+      }
+      if (row.services !== null && row.services !== undefined && row.services !== '') {
+        totalServices += Number(row.services) || 0;
+        hasServices = true;
+      }
+      html += '<tr>' +
+        '<td>' + formatSaleMonthDate(row.date) + '</td>' +
+        '<td>' + formatSaleMonthAmount(row.total_sale) + '</td>' +
+        '<td>' + formatSaleMonthAmount(row.membership) + '</td>' +
+        '<td>' + formatSaleMonthAmount(row.services) + '</td>' +
+        '</tr>';
+    });
+    html += '<tr class="leads-summary-table__total-row">' +
+      '<th scope="row">TOTAL</th>' +
+      '<th>' + (hasSale ? formatSaleMonthAmount(totalSale) : '—') + '</th>' +
+      '<th>' + (hasMembership ? formatSaleMonthAmount(totalMembership) : '—') + '</th>' +
+      '<th>' + (hasServices ? formatSaleMonthAmount(totalServices) : '—') + '</th>' +
+      '</tr>';
+    saleMonthBody.innerHTML = html;
+    if (saleMonthWrap) saleMonthWrap.hidden = false;
+  }
+
+  function openSaleMonth() {
+    var bid = Number(branchEl.value || 0);
+    if (bid <= 0 || saleMonthLoading) return;
+    saleMonthLoading = true;
+    setSaleDrilldown(true);
+    if (saleMonthLoader) saleMonthLoader.hidden = false;
+    if (saleMonthEmpty) saleMonthEmpty.hidden = true;
+    if (saleMonthError) {
+      saleMonthError.hidden = true;
+      saleMonthError.textContent = '';
+    }
+    if (saleMonthWrap) saleMonthWrap.hidden = true;
+    if (saleMonthBody) saleMonthBody.innerHTML = '';
+    if (saleMonthHeading) saleMonthHeading.textContent = 'Loading monthly sale…';
+    if (statusEl) statusEl.textContent = 'Loading day-wise sale…';
+
+    fetch(apiUrl('sale_month'), { credentials: 'same-origin' })
+      .then(function (r) { return r.json(); })
+      .then(function (json) {
+        if (!json || !json.ok) {
+          throw new Error((json && json.error) || 'Could not load day-wise sale.');
+        }
+        renderSaleMonthRows(json);
+        if (statusEl) statusEl.textContent = 'Day-wise sale loaded.';
+      })
+      .catch(function (err) {
+        if (saleMonthError) {
+          saleMonthError.hidden = false;
+          saleMonthError.textContent = (err && err.message) ? String(err.message) : 'Could not load day-wise sale.';
+        }
+        if (statusEl) statusEl.textContent = 'Could not load day-wise sale.';
+      })
+      .finally(function () {
+        saleMonthLoading = false;
+        if (saleMonthLoader) saleMonthLoader.hidden = true;
+      });
+  }
+
+  function renderSaleToday(payload) {
+    var box = document.getElementById('owner-sale-today');
+    var dateEl = document.getElementById('owner-sale-today-date');
+    var valueEl = document.getElementById('metric-sale-today');
+    var noteEl = document.getElementById('metric-sale-today-note');
+    if (!box || !valueEl) return;
+    var bid = Number(branchEl.value || 0);
+    var today = payload && payload.sale_today ? payload.sale_today : null;
+    if (bid <= 0 || !today) {
+      box.hidden = true;
+      valueEl.textContent = '—';
+      if (dateEl) dateEl.textContent = '';
+      if (noteEl) noteEl.textContent = '';
+      if (dashRoot && dashRoot.classList.contains('is-sale-drilldown')) {
+        setSaleDrilldown(false);
+      }
+      return;
+    }
+    box.hidden = false;
+    if (dateEl) dateEl.textContent = '(' + formatYmdDisplay(today.date || '') + ')';
+    if (today.total === null || today.total === undefined) {
+      valueEl.textContent = '—';
+      if (noteEl) noteEl.textContent = today.error || 'Unavailable';
+    } else {
+      valueEl.textContent = money(today.total);
+      if (noteEl) noteEl.textContent = today.error || '';
+    }
+  }
+
   function renderRevenue(payload) {
     var series = (payload && payload.series) || [];
     var labels = series.map(function (r) { return r.date; });
     var values = series.map(function (r) { return Number(r.revenue || 0); });
     document.getElementById('metric-revenue').textContent = money(payload.total || 0);
     setDelta(document.getElementById('metric-revenue-delta'), payload.growth_pct);
+    renderSaleToday(payload);
     var empty = document.getElementById('owner-revenue-empty');
     empty.hidden = values.some(function (v) { return v > 0; });
     var ctx = document.getElementById('owner-revenue-chart');
@@ -1289,10 +1611,10 @@ $selectedLabel = (new DateTime($monthStart, $tzNow))->format('d-m-Y') . ' - ' . 
   }
 
   function renderCustomers(payload) {
-    document.getElementById('metric-customers').textContent = intFmt(payload.unique_customers || 0);
-    setDelta(document.getElementById('metric-customers-delta'), payload.growth_pct);
-    document.getElementById('insight-unique').textContent = intFmt(payload.unique_customers || 0);
-    document.getElementById('insight-visits').textContent = intFmt(payload.total_visits || 0);
+    var uniqueEl = document.getElementById('insight-unique');
+    var visitsEl = document.getElementById('insight-visits');
+    if (uniqueEl) uniqueEl.textContent = intFmt(payload.unique_customers || 0);
+    if (visitsEl) visitsEl.textContent = intFmt(payload.total_visits || 0);
   }
 
   var therapistsSection = document.getElementById('owner-therapists-section');
@@ -1354,7 +1676,7 @@ $selectedLabel = (new DateTime($monthStart, $tzNow))->format('d-m-Y') . ' - ' . 
     if (therapistsEmpty) {
       therapistsEmpty.hidden = hasRows || !!err;
       if (!hasRows && !err) {
-        therapistsEmpty.textContent = 'No therapist services for this range.';
+        therapistsEmpty.textContent = 'No staff services for this range.';
       }
     }
     if (therapistsWrap) therapistsWrap.hidden = !hasRows;
@@ -1393,6 +1715,9 @@ $selectedLabel = (new DateTime($monthStart, $tzNow))->format('d-m-Y') . ' - ' . 
 
   function setMetaDrilldown(open) {
     if (!dashRoot) return;
+    if (open && dashRoot.classList.contains('is-sale-drilldown')) {
+      setSaleDrilldown(false);
+    }
     dashRoot.classList.toggle('is-meta-drilldown', open);
     if (metaSummaryEl) metaSummaryEl.hidden = !open;
     if (metaCloseBtn) metaCloseBtn.hidden = !open;
@@ -1544,7 +1869,10 @@ $selectedLabel = (new DateTime($monthStart, $tzNow))->format('d-m-Y') . ' - ' . 
       // Keep drilldown open but refresh summary for the new filters.
       openMetaSummary();
     }
-    ['revenue', 'unique_customers', 'leads', 'services', 'other_data'].forEach(function (section) {
+    if (dashRoot && dashRoot.classList.contains('is-sale-drilldown')) {
+      openSaleMonth();
+    }
+    ['revenue', 'leads', 'services', 'other_data'].forEach(function (section) {
       setSectionLoading(section, true);
     });
     loadSection('leads', renderLeads);
@@ -1552,9 +1880,7 @@ $selectedLabel = (new DateTime($monthStart, $tzNow))->format('d-m-Y') . ' - ' . 
     loadSection('services', renderServices);
 
     // Other Data card: customers + gift card sale share one loader.
-    // Unique Customers metric uses the same customers fetch.
     beginLoad('other_data');
-    beginLoad('unique_customers');
     var otherLeft = 2;
     function finishOther() {
       otherLeft -= 1;
@@ -1572,10 +1898,7 @@ $selectedLabel = (new DateTime($monthStart, $tzNow))->format('d-m-Y') . ' - ' . 
       .catch(function (err) {
         errorNotes.push('unique_customers: ' + (err && err.message ? err.message : 'failed'));
       })
-      .finally(function () {
-        endLoad('unique_customers');
-        finishOther();
-      });
+      .finally(finishOther);
     fetch(apiUrl('gift_cards'), { credentials: 'same-origin' })
       .then(function (r) { return r.json(); })
       .then(function (json) {
@@ -1731,6 +2054,17 @@ $selectedLabel = (new DateTime($monthStart, $tzNow))->format('d-m-Y') . ' - ' . 
   if (metaCloseBtn) {
     metaCloseBtn.addEventListener('click', function () {
       closeMetaSummary();
+    });
+  }
+  if (saleTodayOpen) {
+    saleTodayOpen.addEventListener('click', function () {
+      openSaleMonth();
+    });
+  }
+  if (saleMonthBack) {
+    saleMonthBack.addEventListener('click', function () {
+      setSaleDrilldown(false);
+      if (statusEl) statusEl.textContent = 'Updated for selected range.';
     });
   }
 

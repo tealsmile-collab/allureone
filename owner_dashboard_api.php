@@ -570,6 +570,202 @@ function owner_dash_sale_record_totals(array $branches, string $start, string $e
 }
 
 /**
+ * Day-wise sale metrics for one branch (Dingg by_revenue day + optional sale record),
+ * same source as Daily Sale on the main dashboard.
+ *
+ * @param array{branch_id:int,branch_name:string,is_dingg:bool,enable_sale_record:bool} $branch
+ *
+ * @return array{date:string,total_sale:?float,services:?float,membership:?float,error:?string}
+ */
+function owner_dash_day_metrics(array $branch, string $dateYmd): array
+{
+    $date = preg_match('/^\d{4}-\d{2}-\d{2}$/', $dateYmd) === 1 ? $dateYmd : owner_dash_today_ymd();
+    $bid = (int) ($branch['branch_id'] ?? 0);
+    if ($bid <= 0) {
+        return [
+            'date' => $date,
+            'total_sale' => null,
+            'services' => null,
+            'membership' => null,
+            'error' => 'Invalid branch',
+        ];
+    }
+
+    $isDingg = !empty($branch['is_dingg']);
+    $enableSaleRecord = !empty($branch['enable_sale_record']);
+    $dinggTotal = null;
+    $dinggServices = null;
+    $dinggMembership = null;
+    $dinggError = null;
+
+    if ($isDingg) {
+        $res = owner_dash_fetch_sales_report_for_branch($bid, 'by_revenue', $date, '', 'day');
+        if ($res['ok']) {
+            $dinggTotal = 0.0;
+            $dinggServices = 0.0;
+            $dinggMembership = 0.0;
+            foreach ($res['rows'] as $row) {
+                if (!is_array($row)) {
+                    continue;
+                }
+                $map = [];
+                foreach ($row as $k => $v) {
+                    $map[strtolower(trim((string) $k))] = $v;
+                }
+                $dinggTotal += owner_dash_parse_amount($map['total collection'] ?? null);
+                $dinggServices += owner_dash_parse_amount($map['services'] ?? null);
+                $dinggMembership += owner_dash_parse_amount($map['packages'] ?? null);
+            }
+        } else {
+            $dinggError = (string) ($res['error'] ?? 'failed');
+        }
+    }
+
+    $recordTotal = null;
+    if ($enableSaleRecord) {
+        $records = owner_dash_sale_record_totals([$branch], $date, $date);
+        $recordTotal = (float) ($records[$date] ?? 0);
+    }
+
+    if ($isDingg && $enableSaleRecord) {
+        return [
+            'date' => $date,
+            'total_sale' => round(($dinggTotal ?? 0.0) + ($recordTotal ?? 0.0), 2),
+            'services' => $dinggServices,
+            'membership' => $dinggMembership,
+            'error' => ($dinggTotal === null && $recordTotal === null) ? ($dinggError ?: 'No sale data') : null,
+        ];
+    }
+    if ($enableSaleRecord && !$isDingg) {
+        return [
+            'date' => $date,
+            'total_sale' => $recordTotal,
+            'services' => null,
+            'membership' => null,
+            'error' => $recordTotal === null ? 'Could not load sale record' : null,
+        ];
+    }
+    if ($isDingg) {
+        return [
+            'date' => $date,
+            'total_sale' => $dinggTotal !== null ? round($dinggTotal, 2) : null,
+            'services' => $dinggServices,
+            'membership' => $dinggMembership,
+            'error' => $dinggTotal === null ? ($dinggError ?: 'No sale data') : null,
+        ];
+    }
+
+    return [
+        'date' => $date,
+        'total_sale' => null,
+        'services' => null,
+        'membership' => null,
+        'error' => 'No Dingg or sale record for this branch',
+    ];
+}
+
+/**
+ * @param array{branch_id:int,branch_name:string,is_dingg:bool,enable_sale_record:bool} $branch
+ *
+ * @return array{date:string,total:?float,error:?string}
+ */
+function owner_dash_sale_today(array $branch): array
+{
+    $m = owner_dash_day_metrics($branch, owner_dash_today_ymd());
+
+    return [
+        'date' => $m['date'],
+        'total' => $m['total_sale'],
+        'error' => $m['error'],
+    ];
+}
+
+/**
+ * Month dates from 1st through min(month end, today) for the anchor date's month.
+ *
+ * @return list<string>
+ */
+function owner_dash_month_date_list(string $dateYmd): array
+{
+    if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $dateYmd) !== 1) {
+        return [];
+    }
+    try {
+        $tz = new DateTimeZone('Asia/Kolkata');
+        $anchor = new DateTime($dateYmd . ' 00:00:00', $tz);
+        $today = new DateTime('now', $tz);
+        $today->setTime(0, 0, 0);
+        $start = (clone $anchor)->modify('first day of this month');
+        $end = (clone $anchor)->modify('last day of this month');
+        if ($end > $today) {
+            $end = $today;
+        }
+        if ($end < $start) {
+            return [];
+        }
+        $out = [];
+        $cursor = clone $start;
+        while ($cursor <= $end) {
+            $out[] = $cursor->format('Y-m-d');
+            $cursor->modify('+1 day');
+        }
+
+        return $out;
+    } catch (Throwable $e) {
+        return [];
+    }
+}
+
+/**
+ * @param array{branch_id:int,branch_name:string,is_dingg:bool,enable_sale_record:bool} $branch
+ *
+ * @return array{
+ *   branch_id:int,
+ *   branch_name:string,
+ *   month_label:string,
+ *   date:string,
+ *   start:string,
+ *   end:string,
+ *   rows:list<array{date:string,total_sale:?float,services:?float,membership:?float,error:?string}>
+ * }
+ */
+function owner_dash_sale_month(array $branch, string $dateYmd): array
+{
+    $date = preg_match('/^\d{4}-\d{2}-\d{2}$/', $dateYmd) === 1 ? $dateYmd : owner_dash_today_ymd();
+    $dates = owner_dash_month_date_list($date);
+    $monthLabel = '';
+    if ($dates !== []) {
+        try {
+            $monthLabel = (new DateTime($dates[0] . ' 00:00:00', new DateTimeZone('Asia/Kolkata')))->format('F Y');
+        } catch (Throwable $e) {
+            $monthLabel = substr($dates[0], 0, 7);
+        }
+    }
+
+    $rows = [];
+    foreach ($dates as $dayYmd) {
+        $m = owner_dash_day_metrics($branch, $dayYmd);
+        $rows[] = [
+            'date' => $dayYmd,
+            'total_sale' => $m['total_sale'],
+            'services' => $m['services'],
+            'membership' => $m['membership'],
+            'error' => $m['error'],
+        ];
+    }
+
+    return [
+        'branch_id' => (int) ($branch['branch_id'] ?? 0),
+        'branch_name' => (string) ($branch['branch_name'] ?? ''),
+        'month_label' => $monthLabel,
+        'date' => $date,
+        'start' => $dates[0] ?? '',
+        'end' => $dates !== [] ? $dates[count($dates) - 1] : '',
+        'rows' => $rows,
+    ];
+}
+
+/**
  * @param list<array{branch_id:int,branch_name:string,is_dingg:bool,enable_sale_record:bool}> $branches
  *
  * @return array{series:list<array{date:string,revenue:float}>,total:float,errors:list<string>}
@@ -1286,6 +1482,10 @@ try {
             $prevData = owner_dash_revenue_trend($branches, $prev[0], $prev[1]);
             $prevTotal = (float) ($prevData['total'] ?? 0);
         }
+        $saleToday = null;
+        if ($branchId > 0 && count($branches) === 1) {
+            $saleToday = owner_dash_sale_today($branches[0]);
+        }
         echo json_encode([
             'ok' => true,
             'start' => $start,
@@ -1295,6 +1495,29 @@ try {
             'previous_total' => $prevTotal,
             'growth_pct' => owner_dash_pct_change((float) $cur['total'], $prevTotal),
             'errors' => $cur['errors'],
+            'sale_today' => $saleToday,
+        ], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+
+    if ($action === 'sale_month') {
+        set_time_limit(300);
+        if ($branchId <= 0 || count($branches) !== 1) {
+            http_response_code(400);
+            echo json_encode(['ok' => false, 'error' => 'Select a branch to view day-wise sale.'], JSON_UNESCAPED_UNICODE);
+            exit;
+        }
+        $anchor = owner_dash_today_ymd();
+        $month = owner_dash_sale_month($branches[0], $anchor);
+        echo json_encode([
+            'ok' => true,
+            'branch_id' => $month['branch_id'],
+            'branch_name' => $month['branch_name'],
+            'month_label' => $month['month_label'],
+            'date' => $month['date'],
+            'start' => $month['start'],
+            'end' => $month['end'],
+            'rows' => $month['rows'],
         ], JSON_UNESCAPED_UNICODE);
         exit;
     }

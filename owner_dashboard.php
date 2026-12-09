@@ -158,7 +158,7 @@ $selectedLabel = (new DateTime($monthStart, $tzNow))->format('d-m-Y') . ' - ' . 
                             <div>
                                 <strong>Meta Ad</strong>
                                 <p id="leads-meta-count">—</p>
-                                <p class="owner-lead-source__converted">Converted: <span id="leads-meta-converted">—</span></p>
+                                <p class="owner-lead-source__converted">Converted: <span id="leads-meta-converted">—</span> · <span id="leads-meta-converted-amount">—</span></p>
                             </div>
                         </button>
                         <div class="owner-lead-source">
@@ -168,7 +168,7 @@ $selectedLabel = (new DateTime($monthStart, $tzNow))->format('d-m-Y') . ' - ' . 
                             <div>
                                 <strong>Google <span class="owner-lead-source__hint">(Organic)</span></strong>
                                 <p id="leads-google-count">—</p>
-                                <p class="owner-lead-source__converted">Converted: <span id="leads-google-converted">—</span></p>
+                                <p class="owner-lead-source__converted">Converted: <span id="leads-google-converted">—</span> · <span id="leads-google-converted-amount">—</span></p>
                             </div>
                         </div>
                     </div>
@@ -1367,8 +1367,10 @@ $selectedLabel = (new DateTime($monthStart, $tzNow))->format('d-m-Y') . ' - ' . 
     delta.className = delta.className.replace('owner-metric__delta', 'owner-leads-total__delta');
     document.getElementById('leads-meta-count').textContent = intFmt(payload.meta_ad || 0);
     document.getElementById('leads-meta-converted').textContent = intFmt(payload.meta_ad_converted || 0);
+    document.getElementById('leads-meta-converted-amount').textContent = money(payload.meta_ad_converted_amount || 0);
     document.getElementById('leads-google-count').textContent = intFmt(payload.google || 0);
     document.getElementById('leads-google-converted').textContent = intFmt(payload.google_converted || 0);
+    document.getElementById('leads-google-converted-amount').textContent = money(payload.google_converted_amount || 0);
   }
 
   var dashRoot = document.querySelector('.owner-dash');

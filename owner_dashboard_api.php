@@ -924,10 +924,18 @@ function owner_dash_leads_converted_status_id(): int
  * Leads channels (same rules as leads.php):
  * - Meta Ad = sourceName insta-fb
  * - Google = Organic (sourceName or campaign = organic)
- * Also returns converted counts per channel.
+ * Also returns converted counts and converted amounts per channel.
  * Optional branch_id matches leads.php branch filter.
  *
- * @return array{total:int,meta_ad:int,meta_ad_converted:int,google:int,google_converted:int}
+ * @return array{
+ *   total:int,
+ *   meta_ad:int,
+ *   meta_ad_converted:int,
+ *   meta_ad_converted_amount:float,
+ *   google:int,
+ *   google_converted:int,
+ *   google_converted_amount:float
+ * }
  */
 function owner_dash_leads_counts(string $start, string $end, int $branchId = 0): array
 {
@@ -935,8 +943,10 @@ function owner_dash_leads_counts(string $start, string $end, int $branchId = 0):
         'total' => 0,
         'meta_ad' => 0,
         'meta_ad_converted' => 0,
+        'meta_ad_converted_amount' => 0.0,
         'google' => 0,
         'google_converted' => 0,
+        'google_converted_amount' => 0.0,
     ];
     $map = leads_meta_leads_column_map();
     if ($map === null) {
@@ -947,6 +957,7 @@ function owner_dash_leads_counts(string $start, string $end, int $branchId = 0):
     $qCampaign = leads_ml_qualify_ml($map, ['Campaiign', 'Campaign', 'campaign']);
     $qStatus = leads_ml_qualify_ml($map, ['status', 'Status']);
     $qBranch = leads_ml_qualify_ml($map, ['branch_id', 'BranchId']);
+    $qAmount = leads_ml_qualify_ml($map, ['amount', 'Amount']);
     if ($qCreated === null) {
         return $empty;
     }
@@ -990,12 +1001,22 @@ function owner_dash_leads_counts(string $start, string $end, int $branchId = 0):
         $bind['branch_id'] = $branchId;
     }
 
+    $metaAmtSelect = '0 AS meta_ad_converted_amount';
+    $googleAmtSelect = '0 AS google_converted_amount';
+    if ($qAmount !== null) {
+        $amtCast = 'CAST(TRIM(IFNULL(CAST(' . $qAmount . ' AS CHAR), \'\')) AS DECIMAL(22, 4))';
+        $metaAmtSelect = 'SUM(CASE WHEN ' . $metaCond . ' AND ' . $convertedCond . ' THEN ' . $amtCast . ' ELSE 0 END) AS meta_ad_converted_amount';
+        $googleAmtSelect = 'SUM(CASE WHEN ' . $googleCond . ' AND ' . $convertedCond . ' THEN ' . $amtCast . ' ELSE 0 END) AS google_converted_amount';
+    }
+
     try {
         $sql = 'SELECT
                     SUM(CASE WHEN ' . $metaCond . ' THEN 1 ELSE 0 END) AS meta_ad,
                     SUM(CASE WHEN ' . $metaCond . ' AND ' . $convertedCond . ' THEN 1 ELSE 0 END) AS meta_ad_converted,
+                    ' . $metaAmtSelect . ',
                     SUM(CASE WHEN ' . $googleCond . ' THEN 1 ELSE 0 END) AS google_cnt,
-                    SUM(CASE WHEN ' . $googleCond . ' AND ' . $convertedCond . ' THEN 1 ELSE 0 END) AS google_converted
+                    SUM(CASE WHEN ' . $googleCond . ' AND ' . $convertedCond . ' THEN 1 ELSE 0 END) AS google_converted,
+                    ' . $googleAmtSelect . '
                 FROM ' . META_LEADS_TABLE_SQL . ' ml
                 WHERE ' . $where;
         $st = db()->prepare($sql);
@@ -1003,8 +1024,10 @@ function owner_dash_leads_counts(string $start, string $end, int $branchId = 0):
         $row = $st->fetch(PDO::FETCH_ASSOC) ?: [];
         $meta = (int) ($row['meta_ad'] ?? 0);
         $metaConv = (int) ($row['meta_ad_converted'] ?? 0);
+        $metaAmt = (float) ($row['meta_ad_converted_amount'] ?? 0);
         $google = (int) ($row['google_cnt'] ?? 0);
         $googleConv = (int) ($row['google_converted'] ?? 0);
+        $googleAmt = (float) ($row['google_converted_amount'] ?? 0);
         if ($metaConv > $meta) {
             $metaConv = $meta;
         }
@@ -1016,8 +1039,10 @@ function owner_dash_leads_counts(string $start, string $end, int $branchId = 0):
             'total' => $meta + $google,
             'meta_ad' => $meta,
             'meta_ad_converted' => $metaConv,
+            'meta_ad_converted_amount' => $metaAmt,
             'google' => $google,
             'google_converted' => $googleConv,
+            'google_converted_amount' => $googleAmt,
         ];
     } catch (Throwable $e) {
         error_log('Owner dashboard leads counts: ' . $e->getMessage());
@@ -1321,8 +1346,10 @@ try {
             'total' => $cur['total'],
             'meta_ad' => $cur['meta_ad'],
             'meta_ad_converted' => $cur['meta_ad_converted'],
+            'meta_ad_converted_amount' => $cur['meta_ad_converted_amount'],
             'google' => $cur['google'],
             'google_converted' => $cur['google_converted'],
+            'google_converted_amount' => $cur['google_converted_amount'],
             'previous_total' => $prevCounts['total'],
             'growth_pct' => owner_dash_pct_change((float) $cur['total'], (float) $prevCounts['total']),
         ], JSON_UNESCAPED_UNICODE);

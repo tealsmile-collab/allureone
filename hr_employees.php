@@ -198,6 +198,11 @@ if ($page > 1) {
     $syncParams['page'] = $page;
 }
 $syncHref = 'hr_employees.php?' . http_build_query($syncParams);
+$unmappedListQuery = ['branch' => 'unmapped'];
+if ($filterName !== '') {
+    $unmappedListQuery['name'] = $filterName;
+}
+$unmappedHref = 'hr_employees.php?' . http_build_query($unmappedListQuery);
 
 $formNick = '';
 $formBranchId = 0;
@@ -215,7 +220,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_local_hr'])) {
 
 $pageTitle = $showAttendance
     ? ('Attendance · ' . ($empName !== '' ? $empName : ('#' . $employeeId)))
-    : ($employeeId > 0 ? 'Employee Details' : 'Employee List');
+    : ($employeeId > 0
+        ? 'Employee Details'
+        : ($filterUnmapped ? 'Employees · Missing branch mapping' : 'Employee List'));
 $activeNav = 'hr_employees';
 require __DIR__ . '/includes/layout_start.php';
 
@@ -229,7 +236,10 @@ $monthNames = [
     <div class="card__head" style="display:flex;align-items:center;justify-content:space-between;gap:0.75rem;flex-wrap:wrap">
         <h1 style="margin:0;font-size:1.25rem"><?= e($pageTitle) ?></h1>
         <?php if ($employeeId <= 0 && !$showAttendance): ?>
-            <a class="btn btn--primary" href="<?= e($syncHref) ?>" id="hr-emp-sync-btn">Sync</a>
+            <div style="display:flex;align-items:center;gap:0.5rem;flex-wrap:wrap">
+                <a class="btn <?= $filterUnmapped ? 'btn--primary' : 'btn--ghost' ?>" href="<?= e($unmappedHref) ?>"<?= $filterUnmapped ? ' aria-current="page"' : '' ?>>Missing branch mapping</a>
+                <a class="btn btn--primary" href="<?= e($syncHref) ?>" id="hr-emp-sync-btn">Sync</a>
+            </div>
         <?php endif; ?>
     </div>
     <div class="card__body">

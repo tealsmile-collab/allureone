@@ -181,7 +181,7 @@ $selectedLabel = (new DateTime($monthStart, $tzNow))->format('d-m-Y') . ' - ' . 
         </article>
     </section>
 
-    <section class="owner-dash__bottom owner-dash__collapsible">
+    <section class="owner-dash__bottom">
         <article class="card owner-leads-card owner-section is-loading" data-section="leads" id="owner-leads-card">
             <div class="card__head owner-leads-card__head">
                 <span id="owner-leads-card-title">Leads &amp; Inquiries (All Channels)</span>
@@ -898,6 +898,9 @@ $selectedLabel = (new DateTime($monthStart, $tzNow))->format('d-m-Y') . ' - ' . 
   text-align: right;
 }
 .owner-dash.is-sale-drilldown .owner-dash__collapsible {
+  display: none !important;
+}
+.owner-dash.is-sale-drilldown .owner-dash__bottom {
   display: none !important;
 }
 .owner-dash.is-sale-drilldown .owner-dash__metrics {

@@ -250,6 +250,36 @@ $selectedLabel = (new DateTime($monthStart, $tzNow))->format('d-m-Y') . ' - ' . 
                             </tfoot>
                         </table>
                     </div>
+                    <div class="owner-meta-daily" id="owner-meta-daily" hidden>
+                        <div class="owner-meta-daily__toolbar">
+                            <button type="button" class="btn btn--ghost" id="owner-meta-daily-back">← Back to lead count view</button>
+                            <strong class="owner-meta-daily__heading" id="owner-meta-daily-heading">Date-wise leads</strong>
+                        </div>
+                        <div class="owner-meta-daily__loader" id="owner-meta-daily-loader" hidden>
+                            <div class="owner-dash__spinner" role="status" aria-label="Loading date-wise leads"></div>
+                            <p>Loading date-wise leads…</p>
+                        </div>
+                        <p class="owner-meta-summary__empty" id="owner-meta-daily-empty" hidden>No leads for this location in the selected range.</p>
+                        <div class="table-wrap" id="owner-meta-daily-table-wrap" hidden>
+                            <table class="data leads-summary-table" id="owner-meta-daily-table">
+                                <thead>
+                                    <tr>
+                                        <th scope="col">Date</th>
+                                        <th scope="col">Leads count</th>
+                                        <th scope="col">Converted</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="owner-meta-daily-body"></tbody>
+                                <tfoot>
+                                    <tr class="leads-summary-table__total-row">
+                                        <th class="leads-summary-table__total-label" scope="row">Totals</th>
+                                        <td id="owner-meta-daily-tot-count">0</td>
+                                        <td id="owner-meta-daily-tot-converted">0</td>
+                                    </tr>
+                                </tfoot>
+                            </table>
+                        </div>
+                    </div>
                 </div>
             </div>
         </article>
@@ -963,8 +993,48 @@ $selectedLabel = (new DateTime($monthStart, $tzNow))->format('d-m-Y') . ' - ' . 
 .owner-meta-summary__empty[hidden],
 #owner-meta-summary-table-wrap[hidden],
 #owner-meta-summary[hidden],
-.owner-meta-summary__close[hidden] {
+.owner-meta-summary__close[hidden],
+#owner-meta-daily[hidden],
+#owner-meta-daily-loader[hidden],
+#owner-meta-daily-empty[hidden],
+#owner-meta-daily-table-wrap[hidden] {
   display: none !important;
+}
+.owner-meta-daily__toolbar {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  margin: 0 0 0.75rem;
+}
+.owner-meta-daily__heading {
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: #12263a;
+}
+.owner-meta-daily__loader {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  color: var(--muted);
+  margin: 0 0 0.75rem;
+}
+.owner-meta-count-link {
+  appearance: none;
+  border: 0;
+  background: none;
+  padding: 0;
+  margin: 0;
+  font: inherit;
+  font-weight: 700;
+  color: #244a73;
+  text-decoration: underline;
+  text-underline-offset: 0.12em;
+  cursor: pointer;
+}
+.owner-meta-count-link:hover,
+.owner-meta-count-link:focus-visible {
+  color: #12263a;
 }
 .owner-meta-summary .leads-summary-table th,
 .owner-meta-summary .leads-summary-table td {
@@ -1901,9 +1971,38 @@ $selectedLabel = (new DateTime($monthStart, $tzNow))->format('d-m-Y') . ' - ' . 
   var metaCardTitle = document.getElementById('owner-leads-card-title');
   var metaSpentHead = document.getElementById('owner-meta-spent-head');
   var metaTotSpent = document.getElementById('owner-meta-tot-spent');
+  var metaDailyEl = document.getElementById('owner-meta-daily');
+  var metaDailyBack = document.getElementById('owner-meta-daily-back');
+  var metaDailyHeading = document.getElementById('owner-meta-daily-heading');
+  var metaDailyLoader = document.getElementById('owner-meta-daily-loader');
+  var metaDailyEmpty = document.getElementById('owner-meta-daily-empty');
+  var metaDailyWrap = document.getElementById('owner-meta-daily-table-wrap');
+  var metaDailyBody = document.getElementById('owner-meta-daily-body');
   var metaCacheKey = '';
   var metaCachePayload = null;
   var metaSummaryLoading = false;
+  var metaDailyLoading = false;
+
+  function showMetaBranchView() {
+    if (metaDailyEl) metaDailyEl.hidden = true;
+    if (metaSummaryEmpty) metaSummaryEmpty.hidden = !(metaCachePayload && (metaCachePayload.rows || []).length === 0);
+    if (metaSummaryWrap) {
+      metaSummaryWrap.hidden = !(metaCachePayload && (metaCachePayload.rows || []).length > 0);
+    }
+    if (metaCardTitle) metaCardTitle.textContent = 'Meta Ad branch wise summary';
+    if (metaSummaryEl && !metaSummaryEl.hidden) {
+      var sub = document.getElementById('owner-meta-summary-subtitle');
+      if (sub && metaCachePayload) {
+        // leave subtitle as last rendered by renderMetaSummary
+      }
+    }
+  }
+
+  function showMetaDailyView() {
+    if (metaSummaryWrap) metaSummaryWrap.hidden = true;
+    if (metaSummaryEmpty) metaSummaryEmpty.hidden = true;
+    if (metaDailyEl) metaDailyEl.hidden = false;
+  }
 
   function currentMetaCacheKey() {
     return ['spendv2', presetEl.value, startEl.value, endEl.value, branchEl.value || '0'].join('|');
@@ -1917,6 +2016,10 @@ $selectedLabel = (new DateTime($monthStart, $tzNow))->format('d-m-Y') . ' - ' . 
     dashRoot.classList.toggle('is-meta-drilldown', open);
     if (metaSummaryEl) metaSummaryEl.hidden = !open;
     if (metaCloseBtn) metaCloseBtn.hidden = !open;
+    if (!open) {
+      if (metaDailyEl) metaDailyEl.hidden = true;
+      if (metaDailyBody) metaDailyBody.innerHTML = '';
+    }
     if (metaCardTitle) {
       metaCardTitle.textContent = open
         ? 'Meta Ad branch wise summary'
@@ -1953,7 +2056,18 @@ $selectedLabel = (new DateTime($monthStart, $tzNow))->format('d-m-Y') . ' - ' . 
       ];
       cells.forEach(function (val, idx) {
         var td = document.createElement('td');
-        td.textContent = val;
+        if (idx === 1 && Number(row.branch_id || 0) > 0 && Number(row.count || 0) > 0) {
+          var btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'owner-meta-count-link';
+          btn.textContent = val;
+          btn.title = 'View date-wise leads';
+          btn.setAttribute('data-meta-branch-id', String(row.branch_id));
+          btn.setAttribute('data-meta-location', String(row.location || ''));
+          td.appendChild(btn);
+        } else {
+          td.textContent = val;
+        }
         if (idx === 0) td.className = 'leads-summary-table__location';
         if (idx === 4) td.className = 'leads-summary-table__amt';
         tr.appendChild(td);
@@ -1968,6 +2082,7 @@ $selectedLabel = (new DateTime($monthStart, $tzNow))->format('d-m-Y') . ' - ' . 
         ? String(totals.amount_spent != null && String(totals.amount_spent) !== '' ? totals.amount_spent : '0')
         : '—';
     }
+    showMetaBranchView();
     metaSummaryEmpty.hidden = rows.length > 0;
     metaSummaryWrap.hidden = rows.length === 0;
     var sub = document.getElementById('owner-meta-summary-subtitle');
@@ -1986,8 +2101,90 @@ $selectedLabel = (new DateTime($monthStart, $tzNow))->format('d-m-Y') . ' - ' . 
     }
   }
 
+  function renderMetaDaily(payload) {
+    var rows = (payload && payload.rows) || [];
+    var totals = (payload && payload.totals) || {};
+    var location = (payload && payload.location) ? String(payload.location) : 'Location';
+    if (metaDailyHeading) {
+      metaDailyHeading.textContent = location + ' — date-wise leads';
+    }
+    if (metaCardTitle) {
+      metaCardTitle.textContent = location + ' — date-wise leads';
+    }
+    if (metaDailyBody) metaDailyBody.innerHTML = '';
+    rows.forEach(function (row) {
+      var tr = document.createElement('tr');
+      var cells = [
+        formatSaleMonthDate(row.date),
+        intFmt(row.count || 0),
+        intFmt(row.converted || 0)
+      ];
+      cells.forEach(function (val, idx) {
+        var td = document.createElement('td');
+        td.textContent = val;
+        if (idx === 0) td.className = 'leads-summary-table__location';
+        tr.appendChild(td);
+      });
+      if (metaDailyBody) metaDailyBody.appendChild(tr);
+    });
+    var totCount = document.getElementById('owner-meta-daily-tot-count');
+    var totConv = document.getElementById('owner-meta-daily-tot-converted');
+    if (totCount) totCount.textContent = intFmt(totals.count || 0);
+    if (totConv) totConv.textContent = intFmt(totals.converted || 0);
+    if (metaDailyEmpty) {
+      metaDailyEmpty.hidden = rows.length > 0;
+      if (rows.length === 0) {
+        metaDailyEmpty.textContent = (payload && payload.error)
+          ? String(payload.error)
+          : 'No leads for this location in the selected range.';
+      }
+    }
+    if (metaDailyWrap) metaDailyWrap.hidden = rows.length === 0;
+  }
+
+  function openMetaDaily(branchId, location) {
+    branchId = Number(branchId || 0);
+    if (branchId <= 0 || metaDailyLoading) return;
+    metaDailyLoading = true;
+    showMetaDailyView();
+    if (metaDailyLoader) metaDailyLoader.hidden = false;
+    if (metaDailyEmpty) metaDailyEmpty.hidden = true;
+    if (metaDailyWrap) metaDailyWrap.hidden = true;
+    if (metaDailyBody) metaDailyBody.innerHTML = '';
+    if (metaDailyHeading) {
+      metaDailyHeading.textContent = (location || 'Location') + ' — date-wise leads';
+    }
+    if (statusEl) statusEl.textContent = 'Loading date-wise leads…';
+
+    var q = queryParams();
+    q.set('action', 'meta_daily');
+    q.set('meta_branch_id', String(branchId));
+    fetch('owner_dashboard_api.php?' + q.toString(), { credentials: 'same-origin' })
+      .then(function (r) { return r.json(); })
+      .then(function (json) {
+        if (!json || json.ok === false) {
+          throw new Error((json && json.error) || 'Could not load date-wise leads');
+        }
+        renderMetaDaily(json);
+        if (statusEl) statusEl.textContent = 'Date-wise leads loaded.';
+      })
+      .catch(function (err) {
+        if (metaDailyEmpty) {
+          metaDailyEmpty.hidden = false;
+          metaDailyEmpty.textContent = (err && err.message) ? String(err.message) : 'Could not load date-wise leads';
+        }
+        if (metaDailyWrap) metaDailyWrap.hidden = true;
+        if (statusEl) statusEl.textContent = 'Could not load date-wise leads.';
+      })
+      .finally(function () {
+        metaDailyLoading = false;
+        if (metaDailyLoader) metaDailyLoader.hidden = true;
+      });
+  }
+
   function openMetaSummary(forceReload) {
     setMetaDrilldown(true);
+    showMetaBranchView();
     var key = currentMetaCacheKey();
     // Never reuse a cache entry that failed to load Amount spent — Meta token
     // may have been refreshed on leads.php / Meta Config since then.
@@ -2004,6 +2201,7 @@ $selectedLabel = (new DateTime($monthStart, $tzNow))->format('d-m-Y') . ' - ' . 
     metaSummaryLoader.hidden = false;
     metaSummaryEmpty.hidden = true;
     metaSummaryWrap.hidden = true;
+    if (metaDailyEl) metaDailyEl.hidden = true;
     fetch(apiUrl('meta_summary'), { credentials: 'same-origin' })
       .then(function (r) { return r.json(); })
       .then(function (json) {
@@ -2026,6 +2224,7 @@ $selectedLabel = (new DateTime($monthStart, $tzNow))->format('d-m-Y') . ' - ' . 
   }
 
   function closeMetaSummary() {
+    showMetaBranchView();
     setMetaDrilldown(false);
   }
 
@@ -2277,6 +2476,25 @@ $selectedLabel = (new DateTime($monthStart, $tzNow))->format('d-m-Y') . ' - ' . 
   if (metaCloseBtn) {
     metaCloseBtn.addEventListener('click', function () {
       closeMetaSummary();
+    });
+  }
+  if (metaSummaryBody) {
+    metaSummaryBody.addEventListener('click', function (e) {
+      var t = e.target;
+      if (!t || !t.closest) return;
+      var btn = t.closest('.owner-meta-count-link');
+      if (!btn) return;
+      e.preventDefault();
+      openMetaDaily(btn.getAttribute('data-meta-branch-id'), btn.getAttribute('data-meta-location'));
+    });
+  }
+  if (metaDailyBack) {
+    metaDailyBack.addEventListener('click', function () {
+      showMetaBranchView();
+      if (metaCachePayload) {
+        renderMetaSummary(metaCachePayload);
+      }
+      if (statusEl) statusEl.textContent = 'Updated for selected range.';
     });
   }
   if (saleTodayOpen) {

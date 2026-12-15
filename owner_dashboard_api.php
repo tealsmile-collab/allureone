@@ -1570,6 +1570,130 @@ function owner_dash_meta_insta_branch_summary(string $start, string $end, int $b
     ];
 }
 
+/**
+ * Date-wise Insta-Fb leads received for one branch in [start, end] (IST calendar days).
+ *
+ * @return array{
+ *   branch_id:int,
+ *   location:string,
+ *   rows:list<array{date:string,count:int,converted:int}>,
+ *   totals:array{count:int,converted:int},
+ *   error:?string
+ * }
+ */
+function owner_dash_meta_insta_daily_counts(string $start, string $end, int $branchId): array
+{
+    $empty = [
+        'branch_id' => $branchId,
+        'location' => '',
+        'rows' => [],
+        'totals' => ['count' => 0, 'converted' => 0],
+        'error' => null,
+    ];
+    if ($branchId <= 0) {
+        return $empty + ['error' => 'Branch required'];
+    }
+
+    $map = leads_meta_leads_column_map();
+    if ($map === null) {
+        return $empty + ['error' => 'Leads table not available'];
+    }
+    $qCreated = leads_ml_qualify_ml($map, ['Created_Datetime', 'created_datetime', 'DateTime']);
+    $qSource = leads_ml_qualify_ml($map, ['sourceName', 'SourceName']);
+    $qStatus = leads_ml_qualify_ml($map, ['status', 'Status']);
+    $qBranch = leads_ml_qualify_ml($map, ['branch_id', 'BranchId']);
+    if ($qCreated === null || $qSource === null || $qBranch === null || $qStatus === null) {
+        return $empty + ['error' => 'Required lead columns missing'];
+    }
+
+    $location = '';
+    try {
+        $bst = db()->prepare('SELECT locality, business_name FROM allureone_branch WHERE id = :id LIMIT 1');
+        $bst->execute(['id' => $branchId]);
+        $brow = $bst->fetch(PDO::FETCH_ASSOC);
+        if (is_array($brow)) {
+            $loc = trim((string) ($brow['locality'] ?? ''));
+            $bn = trim((string) ($brow['business_name'] ?? ''));
+            $location = $loc !== '' ? $loc : $bn;
+        }
+    } catch (Throwable $e) {
+        // keep empty location
+    }
+
+    try {
+        $tz = new DateTimeZone('Asia/Kolkata');
+        $utc = new DateTimeZone('UTC');
+        $startDt = new DateTime($start . ' 00:00:00', $tz);
+        $endDt = new DateTime($end . ' 23:59:59', $tz);
+        $startDt->setTimezone($utc);
+        $endDt->setTimezone($utc);
+        $startUtc = $startDt->format('Y-m-d H:i:s');
+        $endUtc = $endDt->format('Y-m-d H:i:s');
+    } catch (Throwable $e) {
+        return $empty + ['error' => 'Invalid date range', 'location' => $location];
+    }
+
+    $convertedId = owner_dash_leads_converted_status_id();
+    $dayExpr = 'DATE(DATE_ADD(' . $qCreated . ', INTERVAL 330 MINUTE))';
+    $where = $qCreated . ' >= :a AND ' . $qCreated . ' <= :b'
+        . ' AND LOWER(TRIM(IFNULL(' . $qSource . ', \'\'))) = :src'
+        . ' AND ' . $qBranch . ' = :branch_id';
+    $bind = [
+        'a' => $startUtc,
+        'b' => $endUtc,
+        'src' => 'insta-fb',
+        'branch_id' => $branchId,
+        'conv_c' => $convertedId > 0 ? $convertedId : -1,
+    ];
+
+    try {
+        $sql = 'SELECT ' . $dayExpr . ' AS lead_date,
+                       COUNT(*) AS cnt,
+                       SUM(CASE WHEN ' . $qStatus . ' = :conv_c THEN 1 ELSE 0 END) AS conv_cnt
+                FROM ' . META_LEADS_TABLE_SQL . ' ml
+                WHERE ' . $where . '
+                GROUP BY ' . $dayExpr . '
+                ORDER BY lead_date ASC';
+        $st = db()->prepare($sql);
+        $st->execute($bind);
+        $agg = $st->fetchAll(PDO::FETCH_ASSOC) ?: [];
+    } catch (Throwable $e) {
+        error_log('Owner dashboard meta daily counts: ' . $e->getMessage());
+
+        return $empty + ['error' => 'Could not load date-wise leads', 'location' => $location];
+    }
+
+    $rows = [];
+    $totCount = 0;
+    $totConv = 0;
+    foreach ($agg as $agr) {
+        $d = trim((string) ($agr['lead_date'] ?? ''));
+        if ($d === '') {
+            continue;
+        }
+        $cnt = (int) ($agr['cnt'] ?? 0);
+        $conv = (int) ($agr['conv_cnt'] ?? 0);
+        $totCount += $cnt;
+        $totConv += $conv;
+        $rows[] = [
+            'date' => $d,
+            'count' => $cnt,
+            'converted' => $conv,
+        ];
+    }
+
+    return [
+        'branch_id' => $branchId,
+        'location' => $location !== '' ? $location : ('Branch #' . $branchId),
+        'rows' => $rows,
+        'totals' => [
+            'count' => $totCount,
+            'converted' => $totConv,
+        ],
+        'error' => null,
+    ];
+}
+
 $action = trim((string) ($_GET['action'] ?? 'bootstrap'));
 $preset = trim((string) ($_GET['preset'] ?? 'month'));
 $startIn = trim((string) ($_GET['start'] ?? ''));
@@ -1750,6 +1874,30 @@ try {
             'rows' => $summary['rows'],
             'totals' => $summary['totals'],
             'error' => $summary['error'],
+        ], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+
+    if ($action === 'meta_daily') {
+        $dailyBranchId = isset($_GET['meta_branch_id']) ? (int) $_GET['meta_branch_id'] : 0;
+        if ($dailyBranchId <= 0) {
+            $dailyBranchId = $branchId;
+        }
+        if ($allowedBranchIds !== null && $dailyBranchId > 0 && !in_array($dailyBranchId, $allowedBranchIds, true)) {
+            http_response_code(403);
+            echo json_encode(['ok' => false, 'error' => 'Branch not allowed.'], JSON_UNESCAPED_UNICODE);
+            exit;
+        }
+        $daily = owner_dash_meta_insta_daily_counts($start, $end, $dailyBranchId);
+        echo json_encode([
+            'ok' => empty($daily['error']),
+            'start' => $start,
+            'end' => $end,
+            'branch_id' => $daily['branch_id'],
+            'location' => $daily['location'],
+            'rows' => $daily['rows'],
+            'totals' => $daily['totals'],
+            'error' => $daily['error'],
         ], JSON_UNESCAPED_UNICODE);
         exit;
     }

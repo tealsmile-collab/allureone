@@ -207,7 +207,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         // ================= FRANCHISE FORM =================
 
-        if($form_id == "1619117882846016"){
+        if($form_id == "1937668443858721"){
 
             $sourceName = "Meta Lead - Franchise";
 
@@ -360,11 +360,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 
         // ================= CLEAN PHONE =================
+        // Gallabox expects E.164-style digits with country code (e.g. 919150001117).
+        // Customer number was normalized; branch recipient must be too (Manikonda 9150001117).
 
-        $phoneNumber = preg_replace('/[^0-9]/','',$phoneNumber);
+        $phoneNumber = preg_replace('/[^0-9]/', '', (string) $phoneNumber);
+        if (strlen($phoneNumber) === 10) {
+            $phoneNumber = '91' . $phoneNumber;
+        }
 
-        if(strlen($phoneNumber)==10){
-            $phoneNumber="91".$phoneNumber;
+        $recipientPhone = preg_replace('/[^0-9]/', '', (string) $recipientPhone);
+        if (strlen($recipientPhone) === 10) {
+            $recipientPhone = '91' . $recipientPhone;
         }
 
         // ================= SAVE META LEAD =================

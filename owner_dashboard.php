@@ -58,7 +58,7 @@ $selectedLabel = (new DateTime($monthStart, $tzNow))->format('d-m-Y') . ' - ' . 
             <label class="owner-dash__field" id="owner-dash-branch-field">
                 <span>Branch</span>
                 <select id="owner-dash-branch" name="branch_id">
-                    <option value="0">All Branches</option>
+                    <option value="">Select branch</option>
                 </select>
             </label>
             <button type="submit" class="btn btn--primary" id="owner-dash-apply">Apply</button>
@@ -66,6 +66,22 @@ $selectedLabel = (new DateTime($monthStart, $tzNow))->format('d-m-Y') . ' - ' . 
     </header>
 
     <p class="owner-dash__status" id="owner-dash-status" aria-live="polite"></p>
+
+    <div class="owner-branch-modal" id="owner-branch-modal" hidden role="dialog" aria-modal="true" aria-labelledby="owner-branch-modal-title">
+        <div class="owner-branch-modal__backdrop" aria-hidden="true"></div>
+        <div class="owner-branch-modal__panel">
+            <h2 class="owner-branch-modal__title" id="owner-branch-modal-title">Please select a branch first</h2>
+            <p class="owner-branch-modal__text">Choose a branch to load the dashboard, or select All Branches.</p>
+            <label class="owner-branch-modal__field" for="owner-branch-modal-select">Branch</label>
+            <select id="owner-branch-modal-select" class="owner-branch-modal__select">
+                <option value="">Select branch</option>
+            </select>
+            <p class="owner-branch-modal__error" id="owner-branch-modal-error" hidden>Please select a branch to continue.</p>
+            <div class="owner-branch-modal__actions">
+                <button type="button" class="btn btn--primary" id="owner-branch-modal-continue">Continue</button>
+            </div>
+        </div>
+    </div>
 
     <section class="owner-dash__metrics" aria-label="Key metrics">
         <article class="owner-metric owner-section is-loading" data-section="revenue">
@@ -741,6 +757,78 @@ $selectedLabel = (new DateTime($monthStart, $tzNow))->format('d-m-Y') . ' - ' . 
 .owner-dash.is-meta-drilldown #owner-leads-overview {
   display: none;
 }
+.owner-branch-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+}
+.owner-branch-modal[hidden] {
+  display: none !important;
+}
+.owner-branch-modal__backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(18, 38, 58, 0.45);
+}
+.owner-branch-modal__panel {
+  position: relative;
+  z-index: 1;
+  width: min(100%, 26rem);
+  background: var(--surface, #fff);
+  border: 1px solid var(--border, #d7e0ea);
+  border-radius: var(--radius, 10px);
+  box-shadow: 0 18px 48px rgba(18, 38, 58, 0.22);
+  padding: 1.25rem 1.35rem 1.15rem;
+}
+.owner-branch-modal__title {
+  margin: 0 0 0.45rem;
+  font-size: 1.15rem;
+  font-weight: 700;
+  color: #12263a;
+}
+.owner-branch-modal__text {
+  margin: 0 0 1rem;
+  color: var(--muted, #5b6b7c);
+  font-size: 0.95rem;
+  line-height: 1.4;
+}
+.owner-branch-modal__field {
+  display: block;
+  margin: 0 0 0.35rem;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--muted, #5b6b7c);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.owner-branch-modal__select {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 2.4rem;
+  padding: 0.45rem 0.65rem;
+  border: 1px solid var(--border, #d7e0ea);
+  border-radius: 8px;
+  font: inherit;
+  background: #fff;
+  color: #12263a;
+}
+.owner-branch-modal__error {
+  margin: 0.55rem 0 0;
+  color: #b42318;
+  font-size: 0.88rem;
+}
+.owner-branch-modal__error[hidden] {
+  display: none !important;
+}
+.owner-branch-modal__actions {
+  margin-top: 1rem;
+  display: flex;
+  justify-content: flex-end;
+}
 .owner-sale-today-link {
   appearance: none;
   border: 0;
@@ -1281,14 +1369,95 @@ $selectedLabel = (new DateTime($monthStart, $tzNow))->format('d-m-Y') . ' - ' . 
     if (andRefresh) refreshAll();
   }
 
+  /** null = not selected, 0 = all branches, >0 = one branch */
+  function branchSelection() {
+    var v = branchEl.value;
+    if (v === '' || v === null || v === undefined) return null;
+    var n = Number(v);
+    return isFinite(n) ? n : null;
+  }
+
   function queryParams() {
     var q = new URLSearchParams();
     q.set('preset', presetEl.value || 'month');
     q.set('start', startEl.value || '');
     q.set('end', endEl.value || '');
-    var bid = branchEl.value || '0';
-    if (bid !== '0') q.set('branch_id', bid);
+    var sel = branchSelection();
+    if (sel !== null && sel > 0) q.set('branch_id', String(sel));
     return q;
+  }
+
+  var branchModal = document.getElementById('owner-branch-modal');
+  var branchModalSelect = document.getElementById('owner-branch-modal-select');
+  var branchModalError = document.getElementById('owner-branch-modal-error');
+  var branchModalContinue = document.getElementById('owner-branch-modal-continue');
+
+  function syncBranchModalOptions() {
+    if (!branchModalSelect || !branchEl) return;
+    branchModalSelect.innerHTML = '';
+    Array.prototype.forEach.call(branchEl.options, function (opt) {
+      var copy = document.createElement('option');
+      copy.value = opt.value;
+      copy.textContent = opt.textContent;
+      branchModalSelect.appendChild(copy);
+    });
+    branchModalSelect.value = branchEl.value;
+  }
+
+  function openBranchModal() {
+    if (!branchModal) return;
+    syncBranchModalOptions();
+    if (branchModalError) branchModalError.hidden = true;
+    branchModal.hidden = false;
+    if (branchModalSelect) {
+      window.setTimeout(function () { branchModalSelect.focus(); }, 0);
+    }
+  }
+
+  function closeBranchModal() {
+    if (!branchModal) return;
+    branchModal.hidden = true;
+    if (branchModalError) branchModalError.hidden = true;
+  }
+
+  function showBranchPrompt() {
+    pending = 0;
+    if (applyBtn) applyBtn.disabled = false;
+    if (dashRoot && dashRoot.classList.contains('is-sale-drilldown')) {
+      setSaleDrilldown(false);
+    }
+    setTherapistsVisible(false);
+    ['revenue', 'leads', 'services', 'other_data', 'therapists'].forEach(function (section) {
+      setSectionLoading(section, false);
+    });
+    var revenueVal = document.getElementById('metric-revenue');
+    var revenueDelta = document.getElementById('metric-revenue-delta');
+    var servicesVal = document.getElementById('metric-services');
+    if (revenueVal) revenueVal.textContent = '—';
+    if (revenueDelta) revenueDelta.textContent = '';
+    if (servicesVal) servicesVal.textContent = '—';
+    renderSaleToday({ sale_today: null });
+    statusEl.textContent = 'Please select a branch first.';
+    var field = document.getElementById('owner-dash-branch-field');
+    if (!field || field.style.display === 'none') {
+      closeBranchModal();
+      return;
+    }
+    openBranchModal();
+  }
+
+  function applyBranchModalSelection() {
+    if (!branchModalSelect) return;
+    var val = branchModalSelect.value;
+    if (val === '' || val === null || val === undefined) {
+      if (branchModalError) branchModalError.hidden = false;
+      branchModalSelect.focus();
+      return;
+    }
+    if (branchModalError) branchModalError.hidden = true;
+    branchEl.value = val;
+    closeBranchModal();
+    refreshAll();
   }
 
   function apiUrl(action) {
@@ -1862,6 +2031,10 @@ $selectedLabel = (new DateTime($monthStart, $tzNow))->format('d-m-Y') . ' - ' . 
   }
 
   function refreshAll() {
+    if (branchSelection() === null) {
+      showBranchPrompt();
+      return;
+    }
     errorNotes = [];
     metaCacheKey = '';
     metaCachePayload = null;
@@ -1915,7 +2088,7 @@ $selectedLabel = (new DateTime($monthStart, $tzNow))->format('d-m-Y') . ' - ' . 
       })
       .finally(finishOther);
 
-    var bid = Number(branchEl.value || 0);
+    var bid = branchSelection() || 0;
     if (bid > 0) {
       setTherapistsVisible(true);
       setSectionLoading('therapists', true);
@@ -1952,6 +2125,10 @@ $selectedLabel = (new DateTime($monthStart, $tzNow))->format('d-m-Y') . ' - ' . 
           }
         } else {
           if (field) field.style.display = '';
+          var promptOpt = document.createElement('option');
+          promptOpt.value = '';
+          promptOpt.textContent = 'Select branch';
+          branchEl.appendChild(promptOpt);
           if (json.show_all_option !== false) {
             var allOpt = document.createElement('option');
             allOpt.value = '0';
@@ -1964,7 +2141,11 @@ $selectedLabel = (new DateTime($monthStart, $tzNow))->format('d-m-Y') . ' - ' . 
             opt.textContent = b.branch_name;
             branchEl.appendChild(opt);
           });
-          if (current) branchEl.value = current;
+          if (current !== '' && current != null) {
+            branchEl.value = current;
+          } else {
+            branchEl.value = '';
+          }
         }
       })
       .finally(refreshAll);
@@ -2042,8 +2223,23 @@ $selectedLabel = (new DateTime($monthStart, $tzNow))->format('d-m-Y') . ' - ' . 
     refreshAll();
   });
   branchEl.addEventListener('change', function () {
+    if (branchSelection() !== null) closeBranchModal();
     refreshAll();
   });
+  if (branchModalContinue) {
+    branchModalContinue.addEventListener('click', applyBranchModalSelection);
+  }
+  if (branchModalSelect) {
+    branchModalSelect.addEventListener('change', function () {
+      if (branchModalError) branchModalError.hidden = true;
+    });
+    branchModalSelect.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        applyBranchModalSelection();
+      }
+    });
+  }
 
   var metaOpenBtn = document.getElementById('owner-meta-ad-open');
   if (metaOpenBtn) {

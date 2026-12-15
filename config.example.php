@@ -49,6 +49,8 @@ return [
         'giftcard_cron_key' => '',
         /** Secret for POST leads_api.php / POST check_membership_api.php — header X-Leads-Api-Key (external engines). */
         'leads_api_key' => '',
+        /** Secret for POST google_reviews_api.php — header X-Google-Reviews-Api-Key (external Google reviews sync). */
+        'google_reviews_api_key' => '',
         /** Timezone for gift card sale window in wp-giftcard-cron.php */
         'giftcard_cron_timezone' => 'Asia/Kolkata',
         /** Daily cron run hour (0–23). Window is previous day at this hour through run time (e.g. 21 = 9pm IST). */

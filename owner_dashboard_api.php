@@ -96,7 +96,7 @@ function owner_dash_list_branches(?int $onlyBranchId = null): array
         }
     }
 
-    $sql = 'SELECT id, business_name, locality, isDingg, enableSaleRecord
+    $sql = 'SELECT id, business_name, locality, isDingg, enableSaleRecord, MonthlyTarget
             FROM allureone_branch
             WHERE isActive = 1';
     $params = [];
@@ -121,16 +121,164 @@ function owner_dash_list_branches(?int $onlyBranchId = null): array
         if (!is_array($row) || owner_dash_branch_is_excluded($row)) {
             continue;
         }
+        $targetRaw = $row['MonthlyTarget'] ?? null;
+        $monthlyTarget = ($targetRaw !== null && $targetRaw !== '') ? (float) $targetRaw : null;
         $out[] = [
             'branch_id' => (int) ($row['id'] ?? 0),
             'branch_name' => owner_dash_branch_label($row),
             'locality' => trim((string) ($row['locality'] ?? '')),
             'is_dingg' => (int) ($row['isDingg'] ?? 0) === 1,
             'enable_sale_record' => (int) ($row['enableSaleRecord'] ?? 0) === 1,
+            'monthly_target' => $monthlyTarget,
         ];
     }
 
     return $out;
+}
+
+/**
+ * Same Dingg target endpoint / parse as sales_target.php (total_sales = monthly target).
+ */
+function owner_dash_parse_sales_target_total(string $body): ?float
+{
+    $decoded = json_decode($body, true);
+    if (!is_array($decoded)) {
+        return null;
+    }
+    $data = $decoded['data'] ?? null;
+    if (!is_array($data) || $data === []) {
+        return null;
+    }
+    $row = $data[0];
+    if (!is_array($row)) {
+        return null;
+    }
+    $ts = $row['total_sales'] ?? null;
+    if (!is_numeric($ts)) {
+        return null;
+    }
+
+    return (float) $ts;
+}
+
+/**
+ * Fetch one branch monthly target the same way as sales_target_api.php.
+ */
+function owner_dash_fetch_branch_sales_target(int $branchId, string $monthStart, string $monthEnd): ?float
+{
+    if ($branchId <= 0) {
+        return null;
+    }
+    $config = require __DIR__ . '/config.php';
+    $base = trim((string) (($config['dingg']['sales_target_url'] ?? 'https://api.dingg.app/api/v1/vendor/target/all')));
+    if ($base === '') {
+        return null;
+    }
+
+    $params = [
+        'employee_ids' => '-1',
+        'time_type' => 'monthly',
+        'start_date' => $monthStart,
+        'end_date' => $monthEnd,
+    ];
+    $url = $base . (str_contains($base, '?') ? '&' : '?') . http_build_query($params, '', '&', PHP_QUERY_RFC3986);
+
+    $token = owner_dash_branch_session_key($branchId);
+    if ($token !== '') {
+        $resp = dingg_http_request_authenticated('GET', $url, $token, null);
+        $http = (int) ($resp['http'] ?? 0);
+        $body = (string) ($resp['body'] ?? '');
+        if ($http >= 200 && $http < 300 && !dingg_response_looks_unauthorized($http, $body)) {
+            $parsed = owner_dash_parse_sales_target_total($body);
+            if ($parsed !== null) {
+                return $parsed;
+            }
+        }
+        $needsAdmin = dingg_response_looks_unauthorized($http, $body)
+            || owner_dash_is_unauthorized_error(null, $http);
+        if (!$needsAdmin) {
+            return null;
+        }
+    }
+
+    $adminTok = owner_dash_admin_fallback_token();
+    if ($adminTok === '' || $adminTok === $token) {
+        return null;
+    }
+    $adminParams = [
+        'employee_ids' => '-1',
+        'time_type' => 'monthly',
+        'start_date' => $monthStart,
+        'end_date' => $monthEnd,
+        'location_ids' => (string) $branchId,
+    ];
+    $adminUrl = $base . (str_contains($base, '?') ? '&' : '?') . http_build_query($adminParams, '', '&', PHP_QUERY_RFC3986);
+    $adminResp = dingg_http_request_authenticated('GET', $adminUrl, $adminTok, null);
+    $adminHttp = (int) ($adminResp['http'] ?? 0);
+    $adminBody = (string) ($adminResp['body'] ?? '');
+    if ($adminHttp < 200 || $adminHttp >= 300) {
+        return null;
+    }
+
+    return owner_dash_parse_sales_target_total($adminBody);
+}
+
+/**
+ * Monthly target using the same rules as sales_target.php:
+ * Dingg branches → Dingg total_sales; otherwise Branch Master MonthlyTarget.
+ * Month window is the calendar month of the selected range end date.
+ *
+ * @param list<array{branch_id?:int,is_dingg?:bool,enable_sale_record?:bool,monthly_target?:?float}> $branches
+ *
+ * @return array{target:?float,month_label:string,branches_with_target:int}
+ */
+function owner_dash_month_target(array $branches, string $start, string $end): array
+{
+    $monthLabel = '';
+    $monthStart = '';
+    $monthEnd = '';
+    try {
+        $anchor = preg_match('/^\d{4}-\d{2}-\d{2}$/', $end) === 1 ? $end : $start;
+        $tz = new DateTimeZone('Asia/Kolkata');
+        $dt = new DateTime($anchor . ' 00:00:00', $tz);
+        $monthLabel = $dt->format('M Y');
+        $monthStart = (clone $dt)->modify('first day of this month')->format('Y-m-d');
+        $monthEnd = (clone $dt)->modify('last day of this month')->format('Y-m-d');
+    } catch (Throwable $e) {
+        return ['target' => null, 'month_label' => '', 'branches_with_target' => 0];
+    }
+
+    $sum = 0.0;
+    $withTarget = 0;
+    foreach ($branches as $b) {
+        if (!is_array($b)) {
+            continue;
+        }
+        $bid = (int) ($b['branch_id'] ?? 0);
+        $isDingg = !empty($b['is_dingg']);
+        $manual = $b['monthly_target'] ?? null;
+        $manualTarget = ($manual !== null && $manual !== '') ? (float) $manual : null;
+
+        $t = null;
+        if ($isDingg && $bid > 0) {
+            $t = owner_dash_fetch_branch_sales_target($bid, $monthStart, $monthEnd);
+        }
+        if ($t === null) {
+            $t = $manualTarget;
+        }
+        // Match sales_target: non-Dingg uses manual; Dingg without API/manual contributes nothing.
+        if ($t === null) {
+            continue;
+        }
+        $sum += (float) $t;
+        $withTarget++;
+    }
+
+    return [
+        'target' => $withTarget > 0 ? round($sum, 2) : null,
+        'month_label' => $monthLabel,
+        'branches_with_target' => $withTarget,
+    ];
 }
 
 /**
@@ -1486,6 +1634,12 @@ try {
         if ($branchId > 0 && count($branches) === 1) {
             $saleToday = owner_dash_sale_today($branches[0]);
         }
+        $monthTarget = owner_dash_month_target($branches, $start, $end);
+        $targetVal = $monthTarget['target'];
+        $pctOfTarget = null;
+        if ($targetVal !== null && $targetVal > 0) {
+            $pctOfTarget = round(((float) $cur['total'] / $targetVal) * 100, 1);
+        }
         echo json_encode([
             'ok' => true,
             'start' => $start,
@@ -1496,6 +1650,9 @@ try {
             'growth_pct' => owner_dash_pct_change((float) $cur['total'], $prevTotal),
             'errors' => $cur['errors'],
             'sale_today' => $saleToday,
+            'monthly_target' => $targetVal,
+            'monthly_target_label' => $monthTarget['month_label'],
+            'pct_of_target' => $pctOfTarget,
         ], JSON_UNESCAPED_UNICODE);
         exit;
     }

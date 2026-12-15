@@ -92,6 +92,7 @@ $selectedLabel = (new DateTime($monthStart, $tzNow))->format('d-m-Y') . ' - ' . 
                 <div class="owner-metric__primary">
                     <p class="owner-metric__label">Total Revenue</p>
                     <p class="owner-metric__value" id="metric-revenue">—</p>
+                    <p class="owner-metric__target" id="metric-revenue-target">Target: —</p>
                     <p class="owner-metric__delta" id="metric-revenue-delta"></p>
                 </div>
                 <div class="owner-metric__today" id="owner-sale-today" hidden>
@@ -630,6 +631,12 @@ $selectedLabel = (new DateTime($monthStart, $tzNow))->format('d-m-Y') . ' - ' . 
   font-size: 1.55rem;
   font-weight: 700;
   letter-spacing: -0.02em;
+}
+.owner-metric__target {
+  margin: 0.3rem 0 0;
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: #244a73;
 }
 .owner-metric__delta {
   margin: 0.35rem 0 0;
@@ -1432,9 +1439,11 @@ $selectedLabel = (new DateTime($monthStart, $tzNow))->format('d-m-Y') . ' - ' . 
     });
     var revenueVal = document.getElementById('metric-revenue');
     var revenueDelta = document.getElementById('metric-revenue-delta');
+    var revenueTarget = document.getElementById('metric-revenue-target');
     var servicesVal = document.getElementById('metric-services');
     if (revenueVal) revenueVal.textContent = '—';
     if (revenueDelta) revenueDelta.textContent = '';
+    if (revenueTarget) revenueTarget.textContent = 'Target: —';
     if (servicesVal) servicesVal.textContent = '—';
     renderSaleToday({ sale_today: null });
     statusEl.textContent = 'Please select a branch first.';
@@ -1683,6 +1692,21 @@ $selectedLabel = (new DateTime($monthStart, $tzNow))->format('d-m-Y') . ' - ' . 
     var values = series.map(function (r) { return Number(r.revenue || 0); });
     document.getElementById('metric-revenue').textContent = money(payload.total || 0);
     setDelta(document.getElementById('metric-revenue-delta'), payload.growth_pct);
+    var targetEl = document.getElementById('metric-revenue-target');
+    if (targetEl) {
+      var target = payload && payload.monthly_target;
+      var monthLabel = (payload && payload.monthly_target_label) ? String(payload.monthly_target_label) : '';
+      var pct = payload && payload.pct_of_target;
+      if (target === null || target === undefined || target === '') {
+        targetEl.textContent = monthLabel ? ('Target (' + monthLabel + '): —') : 'Target: —';
+      } else {
+        var tTxt = 'Target' + (monthLabel ? ' (' + monthLabel + ')' : '') + ': ' + money(target);
+        if (pct !== null && pct !== undefined && pct !== '') {
+          tTxt += ' · ' + Number(pct).toLocaleString('en-IN', { maximumFractionDigits: 1 }) + '%';
+        }
+        targetEl.textContent = tTxt;
+      }
+    }
     renderSaleToday(payload);
     var empty = document.getElementById('owner-revenue-empty');
     empty.hidden = values.some(function (v) { return v > 0; });

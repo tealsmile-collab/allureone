@@ -13,6 +13,7 @@ $isAuditAdminRole = is_audit_admin_role($user);
 $isInvoiceCancellationEnabled = is_invoice_cancellation_enabled($user);
 $userRoleId = (int) ($user['role_id'] ?? 0);
 $isBranchOwnerRole = is_branch_owner_role($user);
+$isHrManagerRole = is_hr_manager_role($user);
 $isAppointmentStaffRole = ($userRoleId === ROLE_THERAPIST || $userRoleId === ROLE_HOUSEKEEPING);
 $canAppointments = can_access_appointments($user);
 $canSaleRecord = can_access_sale_record($user);
@@ -67,7 +68,12 @@ $appCssVer = is_file($appCssPath) ? (string) filemtime($appCssPath) : '1';
                 <a class="sidebar__link<?= ($activeNav === 'sale_record') ? ' is-active' : '' ?>" href="sale_record.php">Sale Record</a>
             <?php endif; ?>
             <?php $isAdminMenuRole = ($userRoleId === ROLE_SUPERADMIN || $userRoleId === ROLE_ADMIN); ?>
-            <?php if ($isBranchOwnerRole): ?>
+            <?php if ($isHrManagerRole): ?>
+                <p class="sidebar__section-title" style="color:#ffffff !important">HR</p>
+                <a class="sidebar__link<?= ($activeNav === 'hr_attendance') ? ' is-active' : '' ?>" href="hr_attendance.php">Attendance</a>
+                <a class="sidebar__link<?= ($activeNav === 'hr_employees') ? ' is-active' : '' ?>" href="hr_employees.php">Employee List</a>
+                <a class="sidebar__link" href="logout.php">Logout</a>
+            <?php elseif ($isBranchOwnerRole): ?>
                 <a class="sidebar__link<?= ($activeNav === 'owner_dashboard') ? ' is-active' : '' ?>" href="owner_dashboard.php">New Dashboard</a>
                 <?php if (can_access_expense($user)): ?>
                     <a class="sidebar__link<?= ($activeNav === 'expense') ? ' is-active' : '' ?>" href="expense.php">Expense</a>

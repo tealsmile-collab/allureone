@@ -4,6 +4,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/bootstrap.php';
 require_once __DIR__ . '/includes/work_branch.php';
 require_login();
+require_not_hr_manager_role();
 
 $user = current_user();
 if (!can_access_expense($user)) {

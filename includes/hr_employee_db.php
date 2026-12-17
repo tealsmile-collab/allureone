@@ -665,7 +665,12 @@ function allurehr_role_options(): array
         ROLE_THERAPIST => 'therapist',
         ROLE_HOUSEKEEPING => 'housekeeping',
     ];
-    $exclude = [ROLE_SUPERADMIN => true, ROLE_ADMIN => true];
+    $exclude = [
+        ROLE_SUPERADMIN => true,
+        ROLE_ADMIN => true,
+        ROLE_BRANCH_OWNER => true,
+        ROLE_HR_MANAGER => true,
+    ];
     /** @var array<int, string> $byId */
     $byId = [];
     try {

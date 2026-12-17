@@ -6,6 +6,7 @@ require_once __DIR__ . '/includes/meta_ads.php';
 require_meta_config_access();
 require_not_accounts_role();
 require_not_franchise_officer_role();
+require_not_hr_manager_role();
 
 $user = current_user();
 $pdo = db();
@@ -201,7 +202,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         $pdo->rollBack();
                         $bits = [];
                         foreach ($dups as $d) {
-                            $bits[] = (string) ($d['meta_form_id'] ?? '') . ' â†’ branch ' . (string) ($d['BranchId'] ?? '');
+                            $bits[] = (string) ($d['meta_form_id'] ?? '') . ' ? branch ' . (string) ($d['BranchId'] ?? '');
                         }
                         $message = 'Form ID already mapped to another branch: ' . implode('; ', $bits);
                         $messageType = 'error';
@@ -358,7 +359,7 @@ if ($storedMetaToken !== '') {
     $tail = function_exists('mb_substr')
         ? mb_substr($storedMetaToken, max(0, $storedMetaTokenLen - 8))
         : substr($storedMetaToken, max(0, $storedMetaTokenLen - 8));
-    $storedMetaTokenHint = 'Saved Â· length ' . $storedMetaTokenLen . ' Â· ends with â€¦' . $tail;
+    $storedMetaTokenHint = 'Saved · length ' . $storedMetaTokenLen . ' · ends with …' . $tail;
 }
 
 $pageTitle = 'Meta Config';
@@ -386,7 +387,7 @@ $metaTokenSectionOpen = $isSuperadmin && (
     <summary class="card__head card__toggle">
         <span class="card__toggle-inner">
             <span>Meta Ads</span>
-            <span class="card__chevron" aria-hidden="true">â–¼</span>
+            <span class="card__chevron" aria-hidden="true">?</span>
         </span>
     </summary>
     <div class="card__body" style="padding:1rem">
@@ -414,7 +415,7 @@ $metaTokenSectionOpen = $isSuperadmin && (
                             $bn = trim((string) ($b['business_name'] ?? ''));
                             $label = $loc !== '' ? $loc : ($bn !== '' ? $bn : ('Branch #' . $bid));
                             if ($loc !== '' && $bn !== '' && strcasecmp($loc, $bn) !== 0) {
-                                $label = $loc . ' Â· ' . $bn;
+                                $label = $loc . ' · ' . $bn;
                             }
                             $ids = $formIdsByBranch[$bid] ?? [];
                             $campaign = $campaignByBranch[$bid] ?? '';
@@ -445,7 +446,7 @@ $metaTokenSectionOpen = $isSuperadmin && (
                                                     <?php foreach ($ids as $fid): ?>
                                                         <span class="meta-form-chip" data-id="<?= e($fid) ?>">
                                                             <span class="meta-form-chip__text"><?= e($fid) ?></span>
-                                                            <button type="button" class="meta-form-chip__remove" aria-label="Remove <?= e($fid) ?>">Ã—</button>
+                                                            <button type="button" class="meta-form-chip__remove" aria-label="Remove <?= e($fid) ?>">×</button>
                                                         </span>
                                                     <?php endforeach; ?>
                                                 </div>
@@ -474,7 +475,7 @@ $metaTokenSectionOpen = $isSuperadmin && (
     <summary class="card__head card__toggle">
         <span class="card__toggle-inner">
             <span>Meta access token</span>
-            <span class="card__chevron" aria-hidden="true">â–¼</span>
+            <span class="card__chevron" aria-hidden="true">?</span>
         </span>
     </summary>
     <div class="card__body" style="padding:1rem">
@@ -619,7 +620,7 @@ $metaTokenSectionOpen = $isSuperadmin && (
         var chip = document.createElement('span');
         chip.className = 'meta-form-chip';
         chip.setAttribute('data-id', id);
-        chip.innerHTML = '<span class="meta-form-chip__text"></span><button type="button" class="meta-form-chip__remove" aria-label="Remove">Ã—</button>';
+        chip.innerHTML = '<span class="meta-form-chip__text"></span><button type="button" class="meta-form-chip__remove" aria-label="Remove">×</button>';
         chip.querySelector('.meta-form-chip__text').textContent = id;
         chipsWrap.appendChild(chip);
         syncHidden(form);

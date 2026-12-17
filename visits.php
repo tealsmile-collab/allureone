@@ -5,6 +5,7 @@ require_once __DIR__ . '/bootstrap.php';
 require_branch_visits_access();
 require_not_accounts_role();
 require_not_franchise_officer_role();
+require_not_hr_manager_role();
 
 $user = current_user();
 $pdo = db();
@@ -780,7 +781,7 @@ require __DIR__ . '/includes/layout_start.php';
                 <div class="visits-month__field">
                     <span id="visitsMonthCaption">Month</span>
                     <div class="visits-month__picker" role="group" aria-labelledby="visitsMonthCaption">
-                        <button type="button" class="visits-month__nav" id="visitsMonthPrev" aria-label="Previous month">‚Äπ</button>
+                        <button type="button" class="visits-month__nav" id="visitsMonthPrev" aria-label="Previous month">ã</button>
                         <label class="visits-month__display" for="visits_month">
                             <span class="visits-month__icon" aria-hidden="true">
                                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -793,7 +794,7 @@ require __DIR__ . '/includes/layout_start.php';
                             <span class="visits-month__label" id="visitsMonthText"><?= e(date('F Y', $monthStartTs)) ?></span>
                             <input id="visits_month" class="visits-month__input" type="month" name="month" value="<?= e($monthRaw) ?>" required aria-label="Select month">
                         </label>
-                        <button type="button" class="visits-month__nav" id="visitsMonthNext" aria-label="Next month">‚Ä∫</button>
+                        <button type="button" class="visits-month__nav" id="visitsMonthNext" aria-label="Next month">õ</button>
                     </div>
                 </div>
                 <button class="btn btn--primary" type="submit">Apply</button>
@@ -879,7 +880,7 @@ require __DIR__ . '/includes/layout_start.php';
                                                    'branch' => $bid,
                                                ])) ?>"><?= $count ?></a>
                                         <?php else: ?>
-                                            ‚Äî
+                                            ó
                                         <?php endif; ?>
                                     </td>
                                 <?php endforeach; ?>
@@ -903,12 +904,12 @@ require __DIR__ . '/includes/layout_start.php';
 <div class="card" style="margin-top:1rem" id="visit-drilldown">
     <div class="card__head">
         <?= e($drillPersonName !== '' ? $drillPersonName : ('User #' . $drillPersonId)) ?>
-        ¬∑ <?= e($drillBranchName !== '' ? $drillBranchName : ('Branch #' . $drillBranchId)) ?>
-        ¬∑ <?= e(date('F Y', $monthStartTs)) ?>
+        ∑ <?= e($drillBranchName !== '' ? $drillBranchName : ('Branch #' . $drillBranchId)) ?>
+        ∑ <?= e(date('F Y', $monthStartTs)) ?>
     </div>
     <div class="card__body" style="padding:1.25rem">
         <p style="margin:0 0 0.75rem">
-            <a href="<?= e(branch_visits_url(['tab' => 'summary', 'month' => $monthRaw])) ?>">‚Üê Back to summary</a>
+            <a href="<?= e(branch_visits_url(['tab' => 'summary', 'month' => $monthRaw])) ?>">? Back to summary</a>
         </p>
         <?php if ($drillRows === []): ?>
             <p class="empty">No visits for this person and branch in the selected month.</p>
@@ -956,7 +957,7 @@ require __DIR__ . '/includes/layout_start.php';
                 <div class="visits-month__field">
                     <span id="visitsBranchMonthCaption">Month</span>
                     <div class="visits-month__picker" role="group" aria-labelledby="visitsBranchMonthCaption">
-                        <button type="button" class="visits-month__nav" id="visitsBranchMonthPrev" aria-label="Previous month">‚Äπ</button>
+                        <button type="button" class="visits-month__nav" id="visitsBranchMonthPrev" aria-label="Previous month">ã</button>
                         <label class="visits-month__display" for="visits_branch_month">
                             <span class="visits-month__icon" aria-hidden="true">
                                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -969,7 +970,7 @@ require __DIR__ . '/includes/layout_start.php';
                             <span class="visits-month__label" id="visitsBranchMonthText"><?= e(date('F Y', $monthStartTs)) ?></span>
                             <input id="visits_branch_month" class="visits-month__input" type="month" name="month" value="<?= e($monthRaw) ?>" required aria-label="Select month">
                         </label>
-                        <button type="button" class="visits-month__nav" id="visitsBranchMonthNext" aria-label="Next month">‚Ä∫</button>
+                        <button type="button" class="visits-month__nav" id="visitsBranchMonthNext" aria-label="Next month">õ</button>
                     </div>
                 </div>
                 <button class="btn btn--primary" type="submit">Apply</button>
@@ -1069,11 +1070,11 @@ require __DIR__ . '/includes/layout_start.php';
 <div class="card" style="margin-top:1rem" id="visit-branch-drilldown">
     <div class="card__head">
         <?= e($drillBranchName !== '' ? $drillBranchName : ('Branch #' . $drillBranchId)) ?>
-        ¬∑ <?= e(date('F Y', $monthStartTs)) ?>
+        ∑ <?= e(date('F Y', $monthStartTs)) ?>
     </div>
     <div class="card__body" style="padding:1.25rem">
         <p style="margin:0 0 0.75rem">
-            <a href="<?= e(branch_visits_url(['tab' => 'branches', 'month' => $monthRaw])) ?>">‚Üê Back to Total Branch Visits</a>
+            <a href="<?= e(branch_visits_url(['tab' => 'branches', 'month' => $monthRaw])) ?>">? Back to Total Branch Visits</a>
         </p>
         <?php if ($drillRows === []): ?>
             <p class="empty">No visits for this branch in the selected month.</p>

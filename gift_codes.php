@@ -5,6 +5,7 @@ require_once __DIR__ . '/bootstrap.php';
 require_once __DIR__ . '/includes/gift_helpers.php';
 require_login();
 require_not_franchise_officer_role();
+require_not_hr_manager_role();
 
 $user = current_user();
 $userRoleId = (int) ($user['role_id'] ?? 0);
@@ -623,7 +624,7 @@ require __DIR__ . '/includes/layout_start.php';
     <summary class="card__head card__toggle">
         <span class="card__toggle-inner">
             <span>Monthly Gift Card Summary</span>
-            <span class="card__chevron" aria-hidden="true">▼</span>
+            <span class="card__chevron" aria-hidden="true">?</span>
         </span>
     </summary>
     <div class="card__body gift-monthly-summary-body">
@@ -668,7 +669,7 @@ require __DIR__ . '/includes/layout_start.php';
             <p class="empty" style="margin:0">No gift card sales for <?= e((string) ($giftMonthlySummary['month_label'] ?? '')) ?>.</p>
         <?php else: ?>
             <p class="main__meta gift-monthly-summary-meta">
-                <?= e((string) ($giftMonthlySummary['month_label'] ?? '')) ?> ·
+                <?= e((string) ($giftMonthlySummary['month_label'] ?? '')) ?> �
                 Total sale: <strong><?= e(format_amount($giftMonthlySummary['grand_total'])) ?></strong>
                 (<?= (int) ($giftMonthlySummary['sale_count'] ?? 0) ?> gift cards)
             </p>
@@ -787,7 +788,7 @@ require __DIR__ . '/includes/layout_start.php';
                                     <?php if ($detailOrderStatus === 'completed'): ?>
                                         <span class="gift-order-status--redeemed">Redeemed</span>
                                     <?php else: ?>
-                                        <?= e((string) ($giftDetail['order_status'] ?? '—')) ?>
+                                        <?= e((string) ($giftDetail['order_status'] ?? '�')) ?>
                                     <?php endif; ?>
                                 </td>
                             </tr>
@@ -847,7 +848,7 @@ require __DIR__ . '/includes/layout_start.php';
                                 <td>
                                     <a class="link--underlined" href="<?= e($giftDetailHref($itemId)) ?>"><?= $codeDisplay ?></a>
                                     <?php if ($isCompletedOrder): ?>
-                                        <span class="gift-code-completed-check" title="Completed" aria-label="Completed">✓</span>
+                                        <span class="gift-code-completed-check" title="Completed" aria-label="Completed">?</span>
                                     <?php endif; ?>
                                 </td>
                                 <td>

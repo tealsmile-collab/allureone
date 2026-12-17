@@ -6,6 +6,7 @@ require_once __DIR__ . '/includes/gift_helpers.php';
 require_login();
 require_not_accounts_role();
 require_not_franchise_officer_role();
+require_not_hr_manager_role();
 
 $user = current_user();
 $roleId = (int) ($user['role_id'] ?? 0);
@@ -549,7 +550,7 @@ require __DIR__ . '/includes/layout_start.php';
                 if (periodEl && period.start && period.end) {
                     var meta = 'Period: ' + period.start + ' to ' + period.end;
                     if (period.days_remaining !== undefined) {
-                        meta += ' Â· Days remaining in month: ' + period.days_remaining;
+                        meta += ' · Days remaining in month: ' + period.days_remaining;
                     }
                     periodEl.textContent = meta;
                 }

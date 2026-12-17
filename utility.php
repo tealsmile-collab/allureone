@@ -4,6 +4,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/bootstrap.php';
 require_login();
 require_not_franchise_officer_role();
+require_not_hr_manager_role();
 
 $pageTitle = 'Utility';
 $activeNav = 'utility';

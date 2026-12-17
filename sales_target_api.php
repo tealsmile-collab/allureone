@@ -7,6 +7,7 @@ require_once __DIR__ . '/includes/work_branch.php';
 require_login();
 require_not_accounts_role();
 require_not_franchise_officer_role();
+require_not_hr_manager_role();
 
 header('Content-Type: application/json; charset=utf-8');
 set_time_limit(180);

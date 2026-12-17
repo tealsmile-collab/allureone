@@ -9,6 +9,7 @@ require_once __DIR__ . '/includes/gift_helpers.php';
 require_once __DIR__ . '/includes/gift_card_pdf.php';
 require_login();
 require_not_franchise_officer_role();
+require_not_hr_manager_role();
 
 $itemId = isset($_GET['gift']) ? (int) $_GET['gift'] : 0;
 if ($itemId <= 0) {

@@ -5,6 +5,7 @@ require_once __DIR__ . '/bootstrap.php';
 require_google_ads_view_access();
 require_not_accounts_role();
 require_not_franchise_officer_role();
+require_not_hr_manager_role();
 
 require_once __DIR__ . '/includes/google_ads_amplitude.php';
 

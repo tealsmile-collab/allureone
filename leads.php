@@ -5,6 +5,7 @@ require_once __DIR__ . '/bootstrap.php';
 require_login();
 require_not_accounts_role();
 require_not_franchise_officer_role();
+require_not_hr_manager_role();
 
 $user = current_user();
 $roleId = (int) ($user['role_id'] ?? 0);
@@ -596,7 +597,7 @@ try {
 
             $spendByCampaignId = [];
             $leadsSummaryShowAmountSpent = false;
-            // Amount spent is Meta Ad spend â€” only relevant for Insta-Fb source.
+            // Amount spent is Meta Ad spend — only relevant for Insta-Fb source.
             if ($summarySourceSel === 'insta_fb' && $allCampaignIds !== []) {
                 $spendInfo = leads_meta_insta_fb_spend_for_month($summaryYear, $summaryMonth, $allCampaignIds);
                 if (!empty($spendInfo['token_expired'])) {
@@ -620,7 +621,7 @@ try {
                     ? leads_meta_spend_total_for_branch($campaignIdsByBranch[$bid] ?? [], $spendByCampaignId)
                     : 0.0;
                 $leadsBranchSummary[] = [
-                    'location' => $bn !== '' ? $bn : 'â€”',
+                    'location' => $bn !== '' ? $bn : '—',
                     'count' => (int) ($agr['cnt'] ?? 0),
                     'converted' => (int) ($agr['conv_cnt_branch'] ?? 0),
                     'amount_converted' => leads_format_aggregate_amount_scalar($agr['conv_amt_sum'] ?? '0'),
@@ -718,7 +719,7 @@ try {
         $detailRow = $detailStmt->fetch() ?: null;
         if (is_array($detailRow)) {
             $dsid = (int) ($detailRow['status'] ?? 0);
-            $detailRow['status_label'] = $statusIdToLabel[$dsid] ?? ($dsid > 0 ? 'Status #' . $dsid : 'â€”');
+            $detailRow['status_label'] = $statusIdToLabel[$dsid] ?? ($dsid > 0 ? 'Status #' . $dsid : '—');
             $detailRow['status_key'] = $statusIdToKey[$dsid] ?? '';
         }
 
@@ -765,7 +766,7 @@ try {
         $rows = $dataStmt->fetchAll();
         foreach ($rows as $ir => $lr) {
             $rsid = (int) ($lr['status'] ?? 0);
-            $statusLabel = $statusIdToLabel[$rsid] ?? ($rsid > 0 ? 'Status #' . $rsid : 'â€”');
+            $statusLabel = $statusIdToLabel[$rsid] ?? ($rsid > 0 ? 'Status #' . $rsid : '—');
             $rows[$ir]['status_label'] = $statusLabel;
             $rows[$ir]['status_key'] = $statusIdToKey[$rsid] ?? '';
             $rows[$ir]['status_with_source'] = leads_status_with_source(
@@ -824,7 +825,7 @@ require __DIR__ . '/includes/layout_start.php';
                 <span>Leads Summary</span>
                 <span id="leadsSummaryLoader" class="leads-summary-loader" hidden aria-hidden="true"></span>
             </span>
-            <span class="card__chevron" aria-hidden="true">â–¼</span>
+            <span class="card__chevron" aria-hidden="true">?</span>
         </span>
     </summary>
     <div class="card__body leads-branch-summary-card__body">
@@ -902,7 +903,7 @@ require __DIR__ . '/includes/layout_start.php';
                         $leadsSummaryAmountSpentTotal += (float) ($bsRow['amount_spent_raw'] ?? 0);
                         ?>
                         <tr>
-                            <td class="leads-summary-table__location"><?= e((string) ($bsRow['location'] ?? 'â€”')) ?></td>
+                            <td class="leads-summary-table__location"><?= e((string) ($bsRow['location'] ?? '—')) ?></td>
                             <td class="leads-summary-table__count"><?= (int) ($bsRow['count'] ?? 0) ?></td>
                             <td class="leads-summary-table__conv"><?= (int) ($bsRow['converted'] ?? 0) ?></td>
                             <td class="leads-summary-table__amt"><?= e((string) ($bsRow['amount_converted'] ?? '0')) ?></td>
@@ -951,7 +952,7 @@ require __DIR__ . '/includes/layout_start.php';
     <summary class="card__head card__toggle">
         <span class="card__toggle-inner">
             <span>Conversion Summary</span>
-            <span class="card__chevron" aria-hidden="true">â–¼</span>
+            <span class="card__chevron" aria-hidden="true">?</span>
         </span>
     </summary>
     <div class="card__body leads-branch-summary-card__body">
@@ -1012,13 +1013,13 @@ require __DIR__ . '/includes/layout_start.php';
                                     <?php elseif ($detailPhone !== ''): ?>
                                         <?= e($detailPhone) ?>
                                     <?php else: ?>
-                                        â€”
+                                        —
                                     <?php endif; ?>
                                 </td>
                             </tr>
                             <tr><th>Source</th><td><?= e((string) ($detailRow['sourceName'] ?? '')) ?></td></tr>
                             <tr><th>Campaign</th><td><?= e((string) ($detailRow['Campaiign'] ?? '')) ?></td></tr>
-                            <tr><th>Status</th><td><?= e((string) ($detailRow['status_label'] ?? ($statusIdToLabel[$currentStatusId] ?? 'â€”'))) ?></td></tr>
+                            <tr><th>Status</th><td><?= e((string) ($detailRow['status_label'] ?? ($statusIdToLabel[$currentStatusId] ?? '—'))) ?></td></tr>
                             <tr><th>Lead Date</th><td><?= e(leads_format_datetime_ist_full((string) ($detailRow['Created_Datetime'] ?? ''))) ?></td></tr>
                         </tbody>
                     </table>
@@ -1284,11 +1285,11 @@ require __DIR__ . '/includes/layout_start.php';
                                         <?php elseif ($cellPhone !== ''): ?>
                                             <?= e($cellPhone) ?>
                                         <?php else: ?>
-                                            â€”
+                                            —
                                         <?php endif; ?>
                                     </td>
                                     <?php $rowStatusKey = strtolower(trim((string) ($row['status_key'] ?? ''))); ?>
-                                    <td class="lead-list-col lead-list-col--status<?= $rowStatusKey === 'converted' ? ' lead-status--converted' : '' ?>" data-label="Status"><?= e((string) ($row['status_with_source'] ?? $row['status_label'] ?? 'â€”')) ?></td>
+                                    <td class="lead-list-col lead-list-col--status<?= $rowStatusKey === 'converted' ? ' lead-status--converted' : '' ?>" data-label="Status"><?= e((string) ($row['status_with_source'] ?? $row['status_label'] ?? '—')) ?></td>
                                     <td class="lead-list-col lead-list-col--date" data-label="Date">
                                         <span class="lead-list-date lead-list-date--full"><?= e(leads_format_date_ist_dm((string) ($row['Created_Datetime'] ?? ''))) ?></span>
                                         <span class="lead-list-date lead-list-date--short"><?= e(leads_format_date_ist_dd_mmm((string) ($row['Created_Datetime'] ?? ''))) ?></span>

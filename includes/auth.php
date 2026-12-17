@@ -11,6 +11,7 @@ const ROLE_ACCOUNTS = 7;
 const ROLE_AUDIT_ADMIN = 8;
 const ROLE_FRANCHISE_OFFICER = 9;
 const ROLE_BRANCH_OWNER = 10;
+const ROLE_HR_MANAGER = 11;
 
 function allureone_home_path_for_role(int $roleId): string
 {
@@ -25,6 +26,9 @@ function allureone_home_path_for_role(int $roleId): string
     }
     if ($roleId === ROLE_BRANCH_OWNER) {
         return 'owner_dashboard.php';
+    }
+    if ($roleId === ROLE_HR_MANAGER) {
+        return 'hr_attendance.php';
     }
 
     return 'dashboard.php';
@@ -168,7 +172,7 @@ function can_access_hr(?array $user = null): bool
     }
     $roleId = (int) ($u['role_id'] ?? 0);
 
-    return $roleId === ROLE_SUPERADMIN || $roleId === ROLE_ADMIN;
+    return $roleId === ROLE_SUPERADMIN || $roleId === ROLE_ADMIN || $roleId === ROLE_HR_MANAGER;
 }
 
 /** Attendance page/menu — available to every logged-in user. */
@@ -182,7 +186,7 @@ function require_hr_access(): void
     require_login();
     if (!can_access_hr()) {
         http_response_code(403);
-        echo '<!DOCTYPE html><html><head><meta charset="utf-8"><title>Forbidden</title></head><body><p>Access denied. HR is available to Admin and Superadmin only.</p><p><a href="' . htmlspecialchars(allureone_home_path_for_user(), ENT_QUOTES, 'UTF-8') . '">Home</a></p></body></html>';
+        echo '<!DOCTYPE html><html><head><meta charset="utf-8"><title>Forbidden</title></head><body><p>Access denied. HR Employee List is available to Admin, Superadmin, and HR Manager only.</p><p><a href="' . htmlspecialchars(allureone_home_path_for_user(), ENT_QUOTES, 'UTF-8') . '">Home</a></p></body></html>';
         exit;
     }
 }
@@ -221,7 +225,8 @@ function can_access_expense(?array $user = null): bool
     if (!is_array($u)) {
         return false;
     }
-    if ((int) ($u['role_id'] ?? 0) === ROLE_AUDIT_ADMIN) {
+    $roleId = (int) ($u['role_id'] ?? 0);
+    if ($roleId === ROLE_AUDIT_ADMIN || $roleId === ROLE_HR_MANAGER) {
         return false;
     }
 
@@ -344,6 +349,25 @@ function is_branch_owner_role(?array $user = null): bool
     }
 
     return (int) ($u['role_id'] ?? 0) === ROLE_BRANCH_OWNER;
+}
+
+function is_hr_manager_role(?array $user = null): bool
+{
+    $u = $user ?? current_user();
+    if (!is_array($u)) {
+        return false;
+    }
+
+    return (int) ($u['role_id'] ?? 0) === ROLE_HR_MANAGER;
+}
+
+function require_not_hr_manager_role(): void
+{
+    require_login();
+    if (is_hr_manager_role()) {
+        allureone_redirect('hr_attendance.php');
+        exit;
+    }
 }
 
 function is_accounts_role(?array $user = null): bool

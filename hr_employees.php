@@ -37,6 +37,7 @@ $totalElements = 0;
 $musterRows = [];
 $monthStart = '';
 $monthEnd = '';
+$attError = null;
 $localEmployee = null;
 $branchOptions = allurehr_active_branch_options();
 $roleOptions = allurehr_role_options();
@@ -110,7 +111,12 @@ if ($employeeId > 0) {
         $localEmployee = allurehr_get_local_employee($employeeId);
     }
 
-    if ($showAttendance && $employee !== null) {
+    // Load current / selected month attendance on employee page load (no Apply needed).
+    if ($employee !== null) {
+        if (!$showAttendance) {
+            $attYear = $curYear;
+            $attMonth = $curMonth;
+        }
         $monthStartDt = DateTimeImmutable::createFromFormat('Y-n-j', $attYear . '-' . $attMonth . '-1', $tz);
         if ($monthStartDt === false) {
             $monthStartDt = $nowIst->modify('first day of this month');
@@ -127,7 +133,7 @@ if ($employeeId > 0) {
 
         $musterRes = greythr_employee_muster($employeeId, $monthStart, $monthEnd);
         if (!($musterRes['ok'] ?? false)) {
-            $error = (string) ($musterRes['error'] ?? 'Could not load attendance muster.');
+            $attError = (string) ($musterRes['error'] ?? 'Could not load attendance muster.');
         } else {
             $swipeRes = greythr_employee_swipes($employeeId, $monthStart, $monthEnd, true);
             $swipeList = ($swipeRes['ok'] ?? false) && is_array($swipeRes['list'] ?? null)
@@ -162,6 +168,32 @@ function hr_emp_display(mixed $v): string
     return (string) $v;
 }
 
+/**
+ * Prefer local nickname when set; otherwise greytHR / stored name.
+ *
+ * @param array<string, mixed>|null $local
+ * @param array<string, mixed>|null $api
+ */
+function hr_emp_preferred_name(?array $local, ?array $api, int $employeeId): string
+{
+    $nick = trim((string) ($local['NickName'] ?? ''));
+    if ($nick !== '') {
+        return $nick;
+    }
+    if (is_array($api)) {
+        $apiName = greythr_employee_display_name($api);
+        if ($apiName !== '') {
+            return $apiName;
+        }
+    }
+    $localName = trim((string) ($local['name'] ?? ''));
+    if ($localName !== '') {
+        return $localName;
+    }
+
+    return $employeeId > 0 ? ('Employee #' . $employeeId) : '';
+}
+
 function hr_format_display_date(string $ymd): string
 {
     $dt = DateTimeImmutable::createFromFormat('Y-m-d', $ymd);
@@ -172,7 +204,11 @@ function hr_format_display_date(string $ymd): string
     return $dt->format('d-m-Y');
 }
 
-$empName = is_array($employee) ? greythr_employee_display_name($employee) : '';
+$empName = hr_emp_preferred_name(
+    is_array($localEmployee) ? $localEmployee : null,
+    is_array($employee) ? $employee : null,
+    $employeeId
+);
 $hrListQuery = [];
 if ($filterUnmapped) {
     $hrListQuery['branch'] = 'unmapped';
@@ -287,13 +323,24 @@ $monthNames = [
                     <button type="submit" class="btn btn--primary" id="hr-emp-att-apply">Apply</button>
                 </div>
             </form>
+            <script>
+            (function () {
+              var form = document.getElementById('hr-emp-att-form');
+              if (!form) return;
+              var month = document.getElementById('hr_emp_att_month');
+              var year = document.getElementById('hr_emp_att_year');
+              function reloadMonth() { form.submit(); }
+              if (month) month.addEventListener('change', reloadMonth);
+              if (year) year.addEventListener('change', reloadMonth);
+            })();
+            </script>
             <div id="hr-emp-att-loading" class="hr-att-loading" aria-live="polite">
                 <span class="hr-att-spinner" aria-hidden="true"></span>
                 <span>Loading attendance…</span>
             </div>
 
-            <?php if ($error !== null): ?>
-                <p class="alert alert--error" style="margin:1rem 0 0"><?= e($error) ?></p>
+            <?php if ($attError !== null): ?>
+                <p class="alert alert--error" style="margin:1rem 0 0"><?= e($attError) ?></p>
             <?php elseif (count($musterRows) === 0): ?>
                 <p class="empty" style="margin-top:1rem">No attendance records for <?= e($monthNames[$attMonth] . ' ' . $attYear) ?>.</p>
             <?php else: ?>
@@ -430,6 +477,37 @@ $monthNames = [
                     </tbody>
                 </table>
             </div>
+
+            <h2 style="margin:1.25rem 0 0.5rem;font-size:1.05rem">Attendance</h2>
+            <?php if ($attError !== null): ?>
+                <p class="alert alert--error" style="margin:0 0 1rem"><?= e($attError) ?></p>
+            <?php elseif (count($musterRows) === 0): ?>
+                <p class="empty">No attendance records for <?= e($monthNames[$attMonth] . ' ' . $attYear) ?>.</p>
+            <?php else: ?>
+                <p class="main__meta" style="margin:0 0 0.5rem">
+                    <?= e($empName) ?> · <?= e(hr_format_display_date($monthStart)) ?> to <?= e(hr_format_display_date($monthEnd)) ?>
+                </p>
+                <div class="table-wrap">
+                    <table class="data">
+                        <thead>
+                            <tr>
+                                <th>Date</th>
+                                <th>In Time</th>
+                                <th>Out Time</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <?php foreach ($musterRows as $row): ?>
+                                <tr>
+                                    <td><?= e(hr_format_display_date($row['date'])) ?></td>
+                                    <td><?= e($row['in_time']) ?></td>
+                                    <td><?= e($row['out_time']) ?></td>
+                                </tr>
+                            <?php endforeach; ?>
+                        </tbody>
+                    </table>
+                </div>
+            <?php endif; ?>
         <?php elseif ($employeeId <= 0): ?>
             <form method="get" action="hr_employees.php" class="form form--inline-sales-period" id="hr-emp-branch-filter" autocomplete="off" style="margin:0;padding:0.85rem 1.25rem 0.65rem;box-sizing:border-box;display:flex;flex-wrap:wrap;align-items:flex-end;gap:0.75rem 1rem">
                 <div class="form__row" style="margin:0;min-width:14rem">

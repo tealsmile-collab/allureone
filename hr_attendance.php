@@ -190,6 +190,14 @@ if ($loadData) {
 }
 
 $queryBase = ['apply' => '1', 'date' => $date, 'present' => $presentOnly ? '1' : '0'];
+$tzIst = new DateTimeZone('Asia/Kolkata');
+$dateDt = DateTimeImmutable::createFromFormat('Y-m-d', $date, $tzIst) ?: new DateTimeImmutable('now', $tzIst);
+$prevDate = $dateDt->modify('-1 day')->format('Y-m-d');
+$nextDateDt = $dateDt->modify('+1 day');
+$canGoNextDate = $nextDateDt->format('Y-m-d') <= $today;
+$nextDate = $canGoNextDate ? $nextDateDt->format('Y-m-d') : $date;
+$prevDateHref = 'hr_attendance.php?' . http_build_query(array_merge($queryBase, ['date' => $prevDate]));
+$nextDateHref = 'hr_attendance.php?' . http_build_query(array_merge($queryBase, ['date' => $nextDate]));
 
 $pageTitle = 'Attendance';
 $activeNav = 'hr_attendance';
@@ -201,9 +209,29 @@ require __DIR__ . '/includes/layout_start.php';
     </div>
     <div class="card__body">
         <form method="get" action="hr_attendance.php" class="form form--inline-sales-period" id="hr-attendance-form" autocomplete="off">
-            <div class="form__row">
+            <div class="form__row hr-att-date-row">
                 <label for="hr_att_date">Date</label>
-                <input id="hr_att_date" name="date" type="date" required value="<?= e($date) ?>" max="<?= e($today) ?>">
+                <div class="hr-att-date-nav">
+                    <a class="hr-att-date-nav__btn hr-att-date-nav-link" href="<?= e($prevDateHref) ?>" aria-label="Previous day" title="Previous day">
+                        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false">
+                            <path d="M14.7 5.3a1 1 0 0 1 0 1.4L9.4 12l5.3 5.3a1 1 0 1 1-1.4 1.4l-6-6a1 1 0 0 1 0-1.4l6-6a1 1 0 0 1 1.4 0z" fill="currentColor"/>
+                        </svg>
+                    </a>
+                    <input id="hr_att_date" name="date" type="date" required value="<?= e($date) ?>" max="<?= e($today) ?>">
+                    <?php if ($canGoNextDate): ?>
+                        <a class="hr-att-date-nav__btn hr-att-date-nav-link" href="<?= e($nextDateHref) ?>" aria-label="Next day" title="Next day">
+                            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false">
+                                <path d="M9.3 5.3a1 1 0 0 1 1.4 0l6 6a1 1 0 0 1 0 1.4l-6 6a1 1 0 1 1-1.4-1.4l5.3-5.3-5.3-5.3a1 1 0 0 1 0-1.4z" fill="currentColor"/>
+                            </svg>
+                        </a>
+                    <?php else: ?>
+                        <span class="hr-att-date-nav__btn is-disabled" aria-disabled="true" title="Already on today">
+                            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false">
+                                <path d="M9.3 5.3a1 1 0 0 1 1.4 0l6 6a1 1 0 0 1 0 1.4l-6 6a1 1 0 1 1-1.4-1.4l5.3-5.3-5.3-5.3a1 1 0 0 1 0-1.4z" fill="currentColor"/>
+                            </svg>
+                        </span>
+                    <?php endif; ?>
+                </div>
             </div>
             <div class="form__row form__row--check">
                 <input type="hidden" name="present" value="0">
@@ -306,6 +334,47 @@ require __DIR__ . '/includes/layout_start.php';
   align-items: flex-end;
   padding-bottom: 0.35rem;
 }
+.hr-att-date-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+.hr-att-date-nav input[type="date"] {
+  min-width: 10.5rem;
+}
+.hr-att-date-nav__btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  border: 1px solid #d5deea;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #ffffff 0%, #f4f7fb 100%);
+  color: #2f5f90;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06), 0 4px 10px rgba(47, 95, 144, 0.08);
+  text-decoration: none;
+  transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+}
+.hr-att-date-nav__btn:hover,
+.hr-att-date-nav__btn:focus-visible {
+  border-color: #2f5f90;
+  background: #2f5f90;
+  color: #ffffff;
+  box-shadow: 0 6px 14px rgba(47, 95, 144, 0.22);
+  transform: translateY(-1px);
+  outline: none;
+}
+.hr-att-date-nav__btn:active {
+  transform: translateY(0);
+  box-shadow: 0 2px 6px rgba(47, 95, 144, 0.18);
+}
+.hr-att-date-nav__btn.is-disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+  box-shadow: none;
+  pointer-events: none;
+}
 </style>
 <script>
 (function () {
@@ -356,7 +425,7 @@ require __DIR__ . '/includes/layout_start.php';
   if (form) {
     form.addEventListener('submit', showLoader);
   }
-  document.querySelectorAll('.hr-att-page-link').forEach(function (a) {
+  document.querySelectorAll('.hr-att-page-link, .hr-att-date-nav-link').forEach(function (a) {
     a.addEventListener('click', showLoader);
   });
   window.addEventListener('pageshow', function (e) {

@@ -62,12 +62,32 @@ function hr_attendance_normalize(array $insightRows, array $nameMap): array
 }
 
 /**
+ * Prefer nickname when set; otherwise stored employee name.
+ *
+ * @param array<string, mixed> $emp
+ */
+function hr_attendance_employee_display_name(array $emp): string
+{
+    $eid = (int) ($emp['employeeId'] ?? $emp['employee_id'] ?? 0);
+    $nick = trim((string) ($emp['NickName'] ?? $emp['nickname'] ?? ''));
+    if ($nick !== '') {
+        return $nick;
+    }
+    $name = trim((string) ($emp['name'] ?? ''));
+    if ($name !== '') {
+        return $name;
+    }
+
+    return $eid > 0 ? ('Employee #' . $eid) : 'Unknown';
+}
+
+/**
  * Load In/Out from greytHR swipes for a date (today or past).
  *
- * @param list<array{employeeId:int,name:string,locality?:string}> $employees
+ * @param list<array{employeeId:int,name:string,NickName?:string,locality?:string}> $employees
  * @return list<array{employee_id:int,name:string,locality:string,in_time:string,out_time:string,present:bool}>
  */
-function hr_attendance_load_swipes_for_date(array $employees, string $date, bool $withLocalityLabel): array
+function hr_attendance_load_swipes_for_date(array $employees, string $date): array
 {
     $empIds = [];
     $metaById = [];
@@ -77,12 +97,14 @@ function hr_attendance_load_swipes_for_date(array $employees, string $date, bool
             continue;
         }
         $empIds[] = $eid;
-        $name = trim((string) ($emp['name'] ?? ''));
-        if ($name === '') {
-            $name = 'Employee #' . $eid;
-        }
         $locality = trim((string) ($emp['locality'] ?? ''));
-        $metaById[$eid] = ['name' => $name, 'locality' => $locality];
+        if ($locality === '') {
+            $locality = 'Unassigned';
+        }
+        $metaById[$eid] = [
+            'name' => hr_attendance_employee_display_name($emp),
+            'locality' => $locality,
+        ];
     }
     if ($empIds === []) {
         return [];
@@ -99,16 +121,11 @@ function hr_attendance_load_swipes_for_date(array $employees, string $date, bool
             $inTime = (string) ($clocks['in_time'] ?? '');
             $outTime = (string) ($clocks['out_time'] ?? '');
         }
-        $meta = $metaById[$eid] ?? ['name' => 'Employee #' . $eid, 'locality' => ''];
-        $displayName = (string) $meta['name'];
-        $locality = (string) ($meta['locality'] ?? '');
-        if ($withLocalityLabel && $locality !== '') {
-            $displayName .= ' (' . $locality . ')';
-        }
+        $meta = $metaById[$eid] ?? ['name' => 'Employee #' . $eid, 'locality' => 'Unassigned'];
         $normalized[] = [
             'employee_id' => $eid,
-            'name' => $displayName,
-            'locality' => $locality,
+            'name' => (string) $meta['name'],
+            'locality' => (string) ($meta['locality'] ?? 'Unassigned'),
             'in_time' => $inTime !== '' ? $inTime : '—',
             'out_time' => $outTime !== '' ? $outTime : '—',
             'present' => greythr_is_present_intime($inTime),
@@ -126,7 +143,7 @@ if ($loadData) {
         if ($branchEmployees === []) {
             $error = 'No employees with BranchID found. Sync employees and assign branches in Employee List first.';
         } else {
-            $normalized = hr_attendance_load_swipes_for_date($branchEmployees, $date, true);
+            $normalized = hr_attendance_load_swipes_for_date($branchEmployees, $date);
             if ($presentOnly) {
                 $normalized = array_values(array_filter(
                     $normalized,
@@ -162,7 +179,7 @@ if ($loadData) {
         if ($branchEmployees === []) {
             $error = 'No employees found for your branch in Employee List. Sync employees and assign BranchID first.';
         } else {
-            $normalized = hr_attendance_load_swipes_for_date($branchEmployees, $date, false);
+            $normalized = hr_attendance_load_swipes_for_date($branchEmployees, $date);
             if ($presentOnly) {
                 $normalized = array_values(array_filter(
                     $normalized,
@@ -170,6 +187,10 @@ if ($loadData) {
                 ));
             }
             usort($normalized, static function (array $a, array $b): int {
+                $locCmp = strcasecmp((string) ($a['locality'] ?? ''), (string) ($b['locality'] ?? ''));
+                if ($locCmp !== 0) {
+                    return $locCmp;
+                }
                 $ap = !empty($a['present']) ? 0 : 1;
                 $bp = !empty($b['present']) ? 0 : 1;
                 if ($ap !== $bp) {
@@ -268,7 +289,20 @@ require __DIR__ . '/includes/layout_start.php';
                         </tr>
                     </thead>
                     <tbody>
-                        <?php foreach ($rows as $r): ?>
+                        <?php
+                        $lastBranch = null;
+                        foreach ($rows as $r):
+                            $branchLabel = trim((string) ($r['locality'] ?? ''));
+                            if ($branchLabel === '') {
+                                $branchLabel = 'Unassigned';
+                            }
+                            if ($lastBranch !== $branchLabel):
+                                $lastBranch = $branchLabel;
+                                ?>
+                            <tr class="hr-att-group">
+                                <th colspan="3" scope="colgroup"><?= e($branchLabel) ?></th>
+                            </tr>
+                            <?php endif; ?>
                             <tr>
                                 <td>
                                     <?php if ($isHrAdmin && (int) $r['employee_id'] > 0): ?>
@@ -374,6 +408,17 @@ require __DIR__ . '/includes/layout_start.php';
   cursor: not-allowed;
   box-shadow: none;
   pointer-events: none;
+}
+.hr-att-group th {
+  background: #eef4fb;
+  color: #244a73;
+  font-size: 0.82rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-align: left;
+  padding: 0.55rem 0.85rem;
+  border-top: 1px solid #d5deea;
+  border-bottom: 1px solid #d5deea;
 }
 </style>
 <script>

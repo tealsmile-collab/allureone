@@ -813,7 +813,7 @@ function allurehr_list_local_employees(int $page, int $perPage, int $branchId = 
 /**
  * All local employees assigned to a branch (for attendance swipes).
  *
- * @return list<array{employeeId:int,name:string}>
+ * @return list<array{employeeId:int,name:string,NickName:string,branch_id:int,locality:string}>
  */
 function allurehr_employees_by_branch(int $branchId): array
 {
@@ -823,10 +823,13 @@ function allurehr_employees_by_branch(int $branchId): array
     }
     try {
         $st = db()->prepare(
-            'SELECT employeeId, name
-             FROM allurehr_employee
-             WHERE BranchID = :branch
-             ORDER BY name ASC, employeeId ASC'
+            'SELECT e.employeeId, e.name, e.NickName, e.BranchID,
+                    TRIM(IFNULL(b.locality, \'\')) AS locality,
+                    TRIM(IFNULL(b.business_name, \'\')) AS business_name
+             FROM allurehr_employee e
+             LEFT JOIN allureone_branch b ON b.id = e.BranchID
+             WHERE e.BranchID = :branch
+             ORDER BY e.name ASC, e.employeeId ASC'
         );
         $st->execute(['branch' => $branchId]);
         $out = [];
@@ -835,9 +838,19 @@ function allurehr_employees_by_branch(int $branchId): array
             if ($id <= 0) {
                 continue;
             }
+            $locality = trim((string) ($row['locality'] ?? ''));
+            if ($locality === '') {
+                $locality = trim((string) ($row['business_name'] ?? ''));
+            }
+            if ($locality === '') {
+                $locality = 'Branch #' . (int) ($row['BranchID'] ?? 0);
+            }
             $out[] = [
                 'employeeId' => $id,
                 'name' => trim((string) ($row['name'] ?? '')),
+                'NickName' => trim((string) ($row['NickName'] ?? '')),
+                'branch_id' => (int) ($row['BranchID'] ?? 0),
+                'locality' => $locality,
             ];
         }
 
@@ -853,14 +866,14 @@ function allurehr_employees_by_branch(int $branchId): array
  * All local employees with branch locality (for admin/superadmin today attendance).
  * Only rows with BranchID set are included.
  *
- * @return list<array{employeeId:int,name:string,branch_id:int,locality:string}>
+ * @return list<array{employeeId:int,name:string,NickName:string,branch_id:int,locality:string}>
  */
 function allurehr_employees_all_with_locality(): array
 {
     allurehr_ensure_employee_table();
     try {
         $st = db()->query(
-            'SELECT e.employeeId, e.name, e.BranchID,
+            'SELECT e.employeeId, e.name, e.NickName, e.BranchID,
                     TRIM(IFNULL(b.locality, \'\')) AS locality,
                     TRIM(IFNULL(b.business_name, \'\')) AS business_name
              FROM allurehr_employee e
@@ -884,6 +897,7 @@ function allurehr_employees_all_with_locality(): array
             $out[] = [
                 'employeeId' => $id,
                 'name' => trim((string) ($row['name'] ?? '')),
+                'NickName' => trim((string) ($row['NickName'] ?? '')),
                 'branch_id' => (int) ($row['BranchID'] ?? 0),
                 'locality' => $locality,
             ];

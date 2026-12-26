@@ -4,7 +4,7 @@ declare(strict_types=1);
 /**
  * Receive attendance swipe rows and push them to greytHR.
  *
- * POST /epiws  or  POST /epiws.php
+ * POST /epiws.php  (also /epiws via rewrite; avoid relying on /epiws/ redirect)
  * Header: X-Epiws-Api-Key: <secret>
  *   (or Authorization: Bearer <secret>)
  * Config: app.epiws_api_key in config.php
@@ -120,9 +120,15 @@ function epiws_normalize_swipes(mixed $json): array
     return $out;
 }
 
-if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+$requestMethod = strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? ''));
+if ($requestMethod !== 'POST') {
     http_response_code(405);
-    echo json_encode(['ok' => false, 'error' => 'Method not allowed. Use POST.']);
+    header('Allow: POST');
+    echo json_encode([
+        'ok' => false,
+        'error' => 'Method not allowed. Use POST.',
+        'method' => $requestMethod !== '' ? $requestMethod : 'UNKNOWN',
+    ]);
     exit;
 }
 

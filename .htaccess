@@ -1,0 +1,6 @@
+# Map /epiws to epiws.php without a trailing-slash redirect.
+# Apache DirectorySlash turns POST /epiws into GET /epiws/ (405).
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteRule ^epiws/?$ epiws.php [L,QSA]
+</IfModule>

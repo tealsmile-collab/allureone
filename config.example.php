@@ -51,6 +51,8 @@ return [
         'leads_api_key' => '',
         /** Secret for POST google_reviews_api.php — header X-Google-Reviews-Api-Key (external Google reviews sync). */
         'google_reviews_api_key' => '',
+        /** Secret for POST epiws / epiws.php — header X-Epiws-Api-Key (attendance swipe push to greytHR). */
+        'epiws_api_key' => '',
         /** Timezone for gift card sale window in wp-giftcard-cron.php */
         'giftcard_cron_timezone' => 'Asia/Kolkata',
         /** Daily cron run hour (0–23). Window is previous day at this hour through run time (e.g. 21 = 9pm IST). */
@@ -81,6 +83,7 @@ return [
         'token_path' => '/uas/v1/oauth2/client-token',
         'attendance_insights_path' => '/attendance/v2/employee/insights',
         'attendance_muster_path' => '/attendance/v2/employee/muster',
+        'attendance_swipes_path' => '/attendance/v2/employee/swipes',
         /** Set true when server CA bundle is configured (php.ini curl.cainfo / openssl.cafile). */
         'ssl_verify' => true,
     ],

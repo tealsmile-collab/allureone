@@ -271,6 +271,23 @@ function greythr_api_request(string $method, string $pathOrUrl, array $query = [
 }
 
 /**
+ * POST attendance swipe rows to greytHR.
+ * Each row is "timestamp,employeeCode,device,1|0".
+ *
+ * @param list<string> $swipes
+ * @return array{ok:bool,http:int,json:?array,body:string,error?:string}
+ */
+function greythr_post_employee_swipes(array $swipes): array
+{
+    $path = trim((string) (greythr_config()['attendance_swipes_path'] ?? '/attendance/v2/employee/swipes'));
+    if ($path === '' || $path[0] !== '/') {
+        $path = '/attendance/v2/employee/swipes';
+    }
+
+    return greythr_api_request('POST', $path, [], $swipes);
+}
+
+/**
  * @return array{ok:bool,employees:list<array<string,mixed>>,pages:?array,error?:string}
  */
 function greythr_list_employees(int $page = 1, int $size = 20): array

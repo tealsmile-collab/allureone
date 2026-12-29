@@ -19,6 +19,7 @@ function allurehr_ensure_employee_table(): void
                 employeeId INT NOT NULL,
                 name VARCHAR(255) NOT NULL DEFAULT \'\',
                 employeeNo VARCHAR(50) NULL,
+                biometric_id VARCHAR(20) NULL,
                 NickName VARCHAR(255) NULL,
                 BranchID INT NULL,
                 RoleID INT NULL,
@@ -47,8 +48,88 @@ function allurehr_ensure_employee_table(): void
         if (!$empNoCol) {
             $pdo->exec('ALTER TABLE allurehr_employee ADD COLUMN employeeNo VARCHAR(50) NULL AFTER name');
         }
+        $bioCol = $pdo->query("SHOW COLUMNS FROM allurehr_employee LIKE 'biometric_id'")->fetch();
+        if (!$bioCol) {
+            $pdo->exec('ALTER TABLE allurehr_employee ADD COLUMN biometric_id VARCHAR(20) NULL AFTER employeeNo');
+        }
+        allurehr_backfill_biometric_ids();
     } catch (Throwable $e) {
         error_log('AllureOne allurehr_employee ensure table: ' . $e->getMessage());
+    }
+}
+
+/**
+ * ALLU024 → 24, ALLU133 → 133. Returns null when employeeNo is not ALLU + digits.
+ */
+function allurehr_biometric_id_from_employee_no(?string $employeeNo): ?string
+{
+    $raw = strtoupper(trim((string) $employeeNo));
+    if ($raw === '' || !str_starts_with($raw, 'ALLU')) {
+        return null;
+    }
+    $rest = trim(substr($raw, 4));
+    if ($rest === '' || preg_match('/^\d+$/', $rest) !== 1) {
+        return null;
+    }
+
+    return (string) (int) $rest;
+}
+
+/**
+ * Write biometric_id for one employee from employeeNo (ALLU024 → 24).
+ */
+function allurehr_set_biometric_id_from_employee_no(int $employeeId, ?string $employeeNo): void
+{
+    if ($employeeId <= 0) {
+        return;
+    }
+    $bio = allurehr_biometric_id_from_employee_no($employeeNo);
+    if ($bio === null) {
+        return;
+    }
+    try {
+        $st = db()->prepare(
+            'UPDATE allurehr_employee
+             SET biometric_id = :bio, updated_at = CURRENT_TIMESTAMP
+             WHERE employeeId = :id'
+        );
+        $st->execute(['bio' => $bio, 'id' => $employeeId]);
+    } catch (Throwable $e) {
+        error_log('AllureOne allurehr biometric set employee ' . $employeeId . ': ' . $e->getMessage());
+    }
+}
+
+/**
+ * Set biometric_id from employeeNo for rows that can be derived.
+ */
+function allurehr_backfill_biometric_ids(): void
+{
+    try {
+        $pdo = db();
+        $rows = $pdo->query(
+            'SELECT employeeId, employeeNo, biometric_id FROM allurehr_employee'
+        )->fetchAll(PDO::FETCH_ASSOC) ?: [];
+        $upd = $pdo->prepare(
+            'UPDATE allurehr_employee
+             SET biometric_id = :bio, updated_at = CURRENT_TIMESTAMP
+             WHERE employeeId = :id'
+        );
+        foreach ($rows as $row) {
+            $bio = allurehr_biometric_id_from_employee_no(isset($row['employeeNo']) ? (string) $row['employeeNo'] : null);
+            if ($bio === null) {
+                continue;
+            }
+            $current = trim((string) ($row['biometric_id'] ?? ''));
+            if ($current === $bio) {
+                continue;
+            }
+            $upd->execute([
+                'bio' => $bio,
+                'id' => (int) ($row['employeeId'] ?? 0),
+            ]);
+        }
+    } catch (Throwable $e) {
+        error_log('AllureOne allurehr biometric backfill: ' . $e->getMessage());
     }
 }
 
@@ -83,11 +164,12 @@ function allurehr_upsert_employees_from_api(array $employees): array
     try {
         $pdo = db();
         $stmt = $pdo->prepare(
-            'INSERT INTO allurehr_employee (employeeId, name, employeeNo, mobile)
-             VALUES (:id, :name, :empno, :mobile)
+            'INSERT INTO allurehr_employee (employeeId, name, employeeNo, biometric_id, mobile)
+             VALUES (:id, :name, :empno, :bio, :mobile)
              ON DUPLICATE KEY UPDATE
                name = IF(VALUES(name) <> \'\', VALUES(name), name),
                employeeNo = IF(VALUES(employeeNo) IS NOT NULL AND VALUES(employeeNo) <> \'\', VALUES(employeeNo), employeeNo),
+               biometric_id = IF(VALUES(biometric_id) IS NOT NULL AND VALUES(biometric_id) <> \'\', VALUES(biometric_id), biometric_id),
                mobile = CASE
                  WHEN VALUES(mobile) IS NULL OR VALUES(mobile) = \'\' THEN mobile
                  WHEN mobile IS NULL OR mobile = \'\' OR mobile <> VALUES(mobile) THEN VALUES(mobile)
@@ -110,7 +192,7 @@ function allurehr_upsert_employees_from_api(array $employees): array
             if ($name === '') {
                 $name = 'Employee #' . $id;
             }
-            $empNo = trim((string) ($emp['employeeNo'] ?? ''));
+            $empNo = trim((string) ($emp['employeeNo'] ?? $emp['EmployeeNo'] ?? $emp['employee_no'] ?? ''));
             if ($empNo === '') {
                 $empNo = null;
             } elseif (function_exists('mb_substr')) {
@@ -119,7 +201,8 @@ function allurehr_upsert_employees_from_api(array $employees): array
                 $empNo = substr($empNo, 0, 50);
             }
             $mobile = allurehr_normalize_mobile(isset($emp['mobile']) ? (string) $emp['mobile'] : null);
-            $stmt->execute(['id' => $id, 'name' => $name, 'empno' => $empNo, 'mobile' => $mobile]);
+            $bio = allurehr_biometric_id_from_employee_no($empNo);
+            $stmt->execute(['id' => $id, 'name' => $name, 'empno' => $empNo, 'bio' => $bio, 'mobile' => $mobile]);
             // rowCount is 1 for insert, 2 for update on MySQL with ON DUPLICATE KEY
             $rc = $stmt->rowCount();
             if ($rc === 1) {
@@ -235,6 +318,8 @@ function allurehr_sync_new_employees(): array
             if ($id > 0) {
                 $existing[$id] = true;
                 $inserted++;
+                $empNo = trim((string) ($emp['employeeNo'] ?? $emp['EmployeeNo'] ?? $emp['employee_no'] ?? ''));
+                allurehr_set_biometric_id_from_employee_no($id, $empNo !== '' ? $empNo : null);
             }
         }
 
@@ -272,6 +357,7 @@ function allurehr_sync_new_employees(): array
     }
 
     $dingg = allurehr_sync_dingg_nicknames();
+    allurehr_backfill_biometric_ids();
 
     return [
         'ok' => true,
@@ -532,7 +618,7 @@ function allurehr_sync_dingg_nicknames(): array
 }
 
 /**
- * @return array{employeeId:int,name:string,NickName:?string,BranchID:?int,RoleID:?int}|null
+ * @return array{employeeId:int,name:string,NickName:?string,BranchID:?int,RoleID:?int,biometric_id:?string}|null
  */
 function allurehr_get_local_employee(int $employeeId): ?array
 {
@@ -542,7 +628,7 @@ function allurehr_get_local_employee(int $employeeId): ?array
     allurehr_ensure_employee_table();
     try {
         $st = db()->prepare(
-            'SELECT employeeId, name, NickName, BranchID, RoleID
+            'SELECT employeeId, name, NickName, BranchID, RoleID, biometric_id
              FROM allurehr_employee
              WHERE employeeId = :id
              LIMIT 1'
@@ -552,6 +638,10 @@ function allurehr_get_local_employee(int $employeeId): ?array
         if (!is_array($row)) {
             return null;
         }
+
+        $bio = isset($row['biometric_id']) && $row['biometric_id'] !== null
+            ? trim((string) $row['biometric_id'])
+            : '';
 
         return [
             'employeeId' => (int) ($row['employeeId'] ?? 0),
@@ -563,6 +653,7 @@ function allurehr_get_local_employee(int $employeeId): ?array
             'RoleID' => isset($row['RoleID']) && $row['RoleID'] !== null && $row['RoleID'] !== ''
                 ? (int) $row['RoleID']
                 : null,
+            'biometric_id' => $bio !== '' ? $bio : null,
         ];
     } catch (Throwable $e) {
         error_log('AllureOne allurehr get: ' . $e->getMessage());
@@ -574,7 +665,7 @@ function allurehr_get_local_employee(int $employeeId): ?array
 /**
  * @return array{ok:bool,error?:string}
  */
-function allurehr_save_local_employee(int $employeeId, string $nickName, ?int $branchId, ?int $roleId = null): array
+function allurehr_save_local_employee(int $employeeId, string $nickName, ?int $branchId, ?int $roleId = null, ?string $biometricId = null): array
 {
     if ($employeeId <= 0) {
         return ['ok' => false, 'error' => 'Invalid employee id.'];
@@ -592,6 +683,14 @@ function allurehr_save_local_employee(int $employeeId, string $nickName, ?int $b
     if ($roleId !== null && $roleId <= 0) {
         $roleId = null;
     }
+    $bio = $biometricId !== null ? trim($biometricId) : '';
+    if ($bio !== '' && preg_match('/^\d+$/', $bio) !== 1) {
+        return ['ok' => false, 'error' => 'Biometric ID must contain numbers only.'];
+    }
+    if (strlen($bio) > 20) {
+        $bio = substr($bio, 0, 20);
+    }
+    $bioDb = $bio !== '' ? $bio : null;
     if ($branchId !== null) {
         try {
             $chk = db()->prepare('SELECT id FROM allureone_branch WHERE id = :id AND isActive = 1 LIMIT 1');
@@ -619,8 +718,8 @@ function allurehr_save_local_employee(int $employeeId, string $nickName, ?int $b
         $exists->execute(['id' => $employeeId]);
         if ($exists->fetch() === false) {
             $ins = $pdo->prepare(
-                'INSERT INTO allurehr_employee (employeeId, name, NickName, BranchID, RoleID)
-                 VALUES (:id, :name, :nick, :branch, :role)'
+                'INSERT INTO allurehr_employee (employeeId, name, NickName, BranchID, RoleID, biometric_id)
+                 VALUES (:id, :name, :nick, :branch, :role, :bio)'
             );
             $ins->execute([
                 'id' => $employeeId,
@@ -628,24 +727,26 @@ function allurehr_save_local_employee(int $employeeId, string $nickName, ?int $b
                 'nick' => $nick !== '' ? $nick : null,
                 'branch' => $branchId,
                 'role' => $roleId,
+                'bio' => $bioDb,
             ]);
         } else {
             $upd = $pdo->prepare(
                 'UPDATE allurehr_employee
-                 SET NickName = :nick, BranchID = :branch, RoleID = :role, updated_at = CURRENT_TIMESTAMP
+                 SET NickName = :nick, BranchID = :branch, RoleID = :role, biometric_id = :bio, updated_at = CURRENT_TIMESTAMP
                  WHERE employeeId = :id'
             );
             $upd->execute([
                 'nick' => $nick !== '' ? $nick : null,
                 'branch' => $branchId,
                 'role' => $roleId,
+                'bio' => $bioDb,
                 'id' => $employeeId,
             ]);
         }
     } catch (Throwable $e) {
         error_log('AllureOne allurehr save: ' . $e->getMessage());
 
-        return ['ok' => false, 'error' => 'Could not save nickname / branch / role.'];
+        return ['ok' => false, 'error' => 'Could not save nickname / branch / role / biometric ID.'];
     }
 
     return ['ok' => true];

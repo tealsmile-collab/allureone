@@ -14,6 +14,7 @@ CREATE TABLE IF NOT EXISTS allureone_branch (
   id INT NOT NULL,
   business_name VARCHAR(255) NOT NULL,
   locality VARCHAR(255) NULL,
+  greythr_branch_id INT NULL,
   vendor_id INT NOT NULL,
   mobile_number VARCHAR(15) NULL,
   isActive TINYINT(1) NOT NULL DEFAULT 1,
@@ -239,6 +240,8 @@ CREATE TABLE IF NOT EXISTS allureone_announcement_deliveries (
 CREATE TABLE IF NOT EXISTS allurehr_employee (
   employeeId INT NOT NULL,
   name VARCHAR(255) NOT NULL DEFAULT '',
+  employeeNo VARCHAR(50) NULL,
+  biometric_id VARCHAR(20) NULL,
   NickName VARCHAR(255) NULL,
   BranchID INT NULL,
   RoleID INT NULL,

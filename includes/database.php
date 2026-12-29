@@ -48,6 +48,10 @@ function allureone_ensure_user_permission_columns(PDO $pdo): void
         if (!$cols) {
             $pdo->exec('ALTER TABLE allureone_branch ADD COLUMN MonthlyTarget DECIMAL(20,2) NULL AFTER enableSaleRecord');
         }
+        $cols = $pdo->query("SHOW COLUMNS FROM allureone_branch LIKE 'greythr_branch_id'")->fetch();
+        if (!$cols) {
+            $pdo->exec('ALTER TABLE allureone_branch ADD COLUMN greythr_branch_id INT NULL AFTER locality');
+        }
         $pdo->exec(
             'CREATE TABLE IF NOT EXISTS allureone_user_branch (
               user_id INT NOT NULL,

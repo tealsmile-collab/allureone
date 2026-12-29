@@ -62,9 +62,10 @@ if ($employeeId > 0 && $_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['sa
         $branchId = $branchRaw === '' ? null : (int) $branchRaw;
         $roleRaw = isset($_POST['role_id']) ? trim((string) $_POST['role_id']) : '';
         $roleId = $roleRaw === '' ? null : (int) $roleRaw;
-        $saveRes = allurehr_save_local_employee($employeeId, $nick, $branchId, $roleId);
+        $bioRaw = isset($_POST['biometric_id']) ? trim((string) $_POST['biometric_id']) : '';
+        $saveRes = allurehr_save_local_employee($employeeId, $nick, $branchId, $roleId, $bioRaw);
         if ($saveRes['ok'] ?? false) {
-            $flash = ['type' => 'ok', 'text' => 'Nickname, branch and role saved.'];
+            $flash = ['type' => 'ok', 'text' => 'Nickname, branch, role and biometric ID saved.'];
         } else {
             $flash = ['type' => 'error', 'text' => (string) ($saveRes['error'] ?? 'Save failed.')];
         }
@@ -243,15 +244,24 @@ $unmappedHref = 'hr_employees.php?' . http_build_query($unmappedListQuery);
 $formNick = '';
 $formBranchId = 0;
 $formRoleId = 0;
+$formBiometricId = '';
 if (is_array($localEmployee)) {
     $formNick = trim((string) ($localEmployee['NickName'] ?? ''));
     $formBranchId = (int) ($localEmployee['BranchID'] ?? 0);
     $formRoleId = (int) ($localEmployee['RoleID'] ?? 0);
+    $formBiometricId = trim((string) ($localEmployee['biometric_id'] ?? ''));
+    if ($formBiometricId === '' && is_array($employee)) {
+        $derivedBio = allurehr_biometric_id_from_employee_no((string) ($employee['employeeNo'] ?? ''));
+        if ($derivedBio !== null) {
+            $formBiometricId = $derivedBio;
+        }
+    }
 }
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_local_hr'])) {
     $formNick = isset($_POST['nickname']) ? trim((string) $_POST['nickname']) : $formNick;
     $formBranchId = isset($_POST['branch_id']) ? (int) $_POST['branch_id'] : $formBranchId;
     $formRoleId = isset($_POST['role_id']) ? (int) $_POST['role_id'] : $formRoleId;
+    $formBiometricId = isset($_POST['biometric_id']) ? preg_replace('/\D+/', '', (string) $_POST['biometric_id']) ?? '' : $formBiometricId;
 }
 
 $pageTitle = $showAttendance
@@ -438,10 +448,18 @@ $monthNames = [
                                 <th style="width:38%;text-align:left"><?= e($label) ?></th>
                                 <td><?= e(hr_emp_display($val)) ?></td>
                             </tr>
+                            <?php if ($key === 'employeeNo'): ?>
+                            <tr>
+                                <th style="width:38%;text-align:left">Biometric ID</th>
+                                <td>
+                                    <input id="hr_biometric_id" form="hr-local-hr-form" name="biometric_id" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="20" value="<?= e($formBiometricId) ?>" placeholder="Numbers only" autocomplete="off" style="max-width:16rem">
+                                </td>
+                            </tr>
+                            <?php endif; ?>
                             <?php if ($key === 'name'): ?>
                             <tr>
                                 <td colspan="2" style="padding:0.85rem 0.75rem">
-                                    <form method="post" action="<?= e($detailHref) ?>" class="form" style="max-width:none;margin:0;flex-direction:row;flex-wrap:wrap;align-items:flex-end;gap:0.75rem 1rem" autocomplete="off">
+                                    <form id="hr-local-hr-form" method="post" action="<?= e($detailHref) ?>" class="form" style="max-width:none;margin:0;flex-direction:row;flex-wrap:wrap;align-items:flex-end;gap:0.75rem 1rem" autocomplete="off">
                                         <input type="hidden" name="_csrf" value="<?= e(csrf_token()) ?>">
                                         <input type="hidden" name="save_local_hr" value="1">
                                         <div class="form__row" style="margin:0;min-width:180px;flex:1 1 180px">
@@ -599,11 +617,20 @@ $monthNames = [
 <script>
 (function () {
   var syncBtn = document.getElementById('hr-emp-sync-btn');
-  if (!syncBtn) return;
-  syncBtn.addEventListener('click', function () {
-    syncBtn.setAttribute('aria-busy', 'true');
-    syncBtn.textContent = 'Syncing…';
-  });
+  if (syncBtn) {
+    syncBtn.addEventListener('click', function () {
+      syncBtn.setAttribute('aria-busy', 'true');
+      syncBtn.textContent = 'Syncing…';
+    });
+  }
+  var bio = document.getElementById('hr_biometric_id');
+  if (!bio) return;
+  function digitsOnly() {
+    var next = String(bio.value || '').replace(/\D+/g, '');
+    if (bio.value !== next) bio.value = next;
+  }
+  bio.addEventListener('input', digitsOnly);
+  bio.addEventListener('paste', function () { setTimeout(digitsOnly, 0); });
 })();
 </script>
 <?php require __DIR__ . '/includes/layout_end.php'; ?>

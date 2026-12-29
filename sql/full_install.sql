@@ -26,6 +26,7 @@ CREATE TABLE IF NOT EXISTS allureone_branch (
   id INT NOT NULL,
   business_name VARCHAR(255) NOT NULL,
   locality VARCHAR(255) NULL,
+  greythr_branch_id INT NULL,
   vendor_id INT NOT NULL,
   mobile_number VARCHAR(15) NULL,
   isActive TINYINT(1) NOT NULL DEFAULT 1,
